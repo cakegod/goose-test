@@ -35,7 +35,7 @@ done
 elapsed=$(( $(date +%s%3N) - start ))
 jq -es 'length==5 and .[-1].passed==4 and .[-1].failed==0' good.jsonl >/dev/null
 jq -es 'length==5 and .[-1].failed==4 and .[-1].stale==0' bad.jsonl >/dev/null
-for pair in items:multiset_equal invalid:reject json:json_equal preserve:preserve; do
+for pair in items:items_equal invalid:command json:json_equal preserve:preserve; do
     name="checks::test_${pair%:*}"; method=${pair#*:}
     jq -e -s --arg name "$name" --arg method "$method" '
         any(.[]; .name==$name and .check==$method and .status=="fail" and .line>0)' bad.jsonl >/dev/null

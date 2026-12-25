@@ -4,33 +4,29 @@ import process from "../../process";
 // clear_environment replaces it.
 fn test_overlay(t: Test&) {
     t.equal(t.env_or_skip("GT_BASE", "overlay input"), "kept");
-    let out, _ = t.expect(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""],
-        ProcessOptions { environment: ["GT_OVERLAY=yes"] });
+    let _, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""], ProcessOptions { environment: ["GT_OVERLAY=yes"] });
     t.equal(out, "yes|kept");
 }
 fn test_replace(t: Test&) {
-    let out, _ = t.expect(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""],
-        ProcessOptions { environment: ["GT_OVERLAY=only"], clear_environment: true });
+    let _, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""], ProcessOptions { environment: ["GT_OVERLAY=only"], clear_environment: true });
     t.equal(out, "only|");
 }
 fn test_run_replace(t: Test&) {
-    let code, out, _ = t.run(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""],
-        ProcessOptions { environment: ["GT_OVERLAY=old"], clear_environment: true });
+    let code, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""], ProcessOptions { environment: ["GT_OVERLAY=old"], clear_environment: true }, Exit.Raw);
     t.equal(code, 0);
     t.equal(out, "old|");
 }
 fn test_empty_replace(t: Test&) {
-    let out, _ = t.expect(["/usr/bin/printenv", "GT_BASE"], ProcessOptions { clear_environment: true }, 1);
-    t.is_empty(out);
-    let code, value, _ = t.run(["/usr/bin/printenv", "GT_BASE"]);
+    let _, out, _ = t.command(["/usr/bin/printenv", "GT_BASE"], ProcessOptions { clear_environment: true }, Exit.Code { 1 });
+    t.equal(out.len, 0);
+    let code, value, _ = t.command(["/usr/bin/printenv", "GT_BASE"], ProcessOptions {}, Exit.Raw);
     t.equal(code, 0);
     t.equal(value, "kept\n");
 }
 fn test_duplicate_environment(t: Test&) {
-    let clear_out, _ = t.expect(["/usr/bin/env"], ProcessOptions { environment: ["GT_DUP=first", "GT_DUP=second"], clear_environment: true });
+    let _, clear_out, _ = t.command(["/usr/bin/env"], ProcessOptions { environment: ["GT_DUP=first", "GT_DUP=second"], clear_environment: true });
     t.equal(clear_out, "GT_DUP=second\n");
-    let out, _ = t.expect(["/bin/sh", "-c", "printf '%s|%s' \"$GT_DUP\" \"$(env | grep -c '^GT_DUP=')\""],
-        ProcessOptions { environment: ["GT_DUP=first", "GT_DUP=second"] });
+    let _, out, _ = t.command(["/bin/sh", "-c", "printf '%s|%s' \"$GT_DUP\" \"$(env | grep -c '^GT_DUP=')\""], ProcessOptions { environment: ["GT_DUP=first", "GT_DUP=second"] });
     t.equal(out, "second|1");
 }
 fn test_preview(t: Test&) {
@@ -39,6 +35,6 @@ fn test_preview(t: Test&) {
         data.resize(size, 'x');
         let preview = stream_preview(data, "stdout");
         if size <= 1536 { t.equal(preview, str("stdout (", size, " bytes): ", data)); }
-        else { t.contains(preview, "[1 bytes omitted]"); }
+        else { t.check(find(preview, "[1 bytes omitted]") >= 0); }
     }
 }

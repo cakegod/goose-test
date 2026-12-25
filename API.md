@@ -1,130 +1,131 @@
-# goose-test API by task
+# goose-test API 4
 
-Run `goose-test --api` for a compilable reference. See [runner options](README.md) or `goose-test COMMAND --help`. The
-[API suite](tests/feedback/api.goose) is a runnable example.
+Run `goose-test --api` for a runnable suite. Use `--api METHOD` for one signature,
+`--api TOPIC` for a family, or `--api all` for every method and its option types.
+The runner discovers modules from suite code. Add `import process;` for child
+processes. [Runner options](README.md) include filtering, replay and approval.
 
-## Naming
+## Assertions
 
-- `is_*` checks a property of the first argument. Opposites use paired names
-  such as `is_true` and `is_false`, or `is_empty` and `is_not_empty`.
-- `equal` and `not_equal` compare values. A specialized equality check ends
-  in `_equal`. For instance, `items_equal` preserves order and `multiset_equal`
-  preserves multiplicities.
-- Relations read in argument order, as in `less_than(actual, bound)` or
-  `contains_item(items, item)`. Assertion failures use the method name in
-  the JSONL `check` field.
-- `each(values, prefix)` and `cases(count, prefix)` label each index.
-  Omit the prefix or pass `""` for numeric rows. Use `named(str(i))` for a decimal label. Use `named_id(id, label)` for an explicit stable ID.
-- `env_or_skip(name, hint)` and `env_lines_or_skip(name, hint)` require a
-  nonempty variable. Allow skips explicitly when the input is optional.
+```goose
+import testing;
+import std;
 
-## Check a value
+fn test_values(t: Test&) {
+    t.each([[1, 2], [2, 4]]) { row => t.equal(row[0] * 2, row[1]); };
+    t.each(3) { i => t.check(i >= 0 && i < 3); };
+    t.compare("item", "it", "prefix") { text, part => starts_with(text, part) };
+}
+```
 
-Pass actual first and expected second. Optional arguments follow in the order reason, file, line. Prefer
-`t.equal(count, 105, "item classes")` over a manual failure guard followed by
-another assertion. `t.fail` only records a check if reached; use `t.is_true(ok)`
-for a positive check even if zero assertions are otherwise allowed.
+Use native Goose expressions for ordinary predicates. `check` records a boolean.
+`equal` records both values. `compare` evaluates each operand once, passes
+them to a statically compiled predicate and renders both on failure.
+A reason is optional. Give `compare` a reason that describes the relation.
 
-| Task | Methods on `t` |
+| Task | Call |
 | --- | --- |
-| Boolean | `is_true`, `is_false` |
-| Values | `equal`, `not_equal`, `approx_equal`, `less_than`, `greater_than`, `is_in_range` |
-| JSON | `json_equal` ignores object order, preserves array order and compares number spellings exactly. Duplicate keys fail. |
-| Bytes / text | `contains`, `excludes`, `starts_with`, `ends_with`, `bytes_equal` |
-| Optional reference | `is_some`, `is_none`, `require_some` |
-| Sequence | `is_empty`, `is_not_empty`, `contains_item`, `excludes_item`, `is_sorted` (nondecreasing), `is_unique` |
-| Equality | `items_equal` (ordered), `set_equal` (ignores counts), `multiset_equal` (unordered, preserves counts) |
+| True, false, explicit failure | `t.check(ok)`, `t.check(!ok)`, `t.check(false, "reason")` |
+| Empty, nonempty | `t.equal(xs.len, 0)`, `t.check(xs.len > 0)` |
+| Strict order with evidence | `t.compare(a, b, "ascending") { x, y => x < y };` |
+| Membership, exclusion | `t.check(contains(xs, x))`, `t.check(!contains(xs, x))` |
+| Substring, prefix, suffix | `t.check(find(s, part) >= 0)`, `t.check(starts_with(s, part))`, `t.check(ends_with(s, part))` |
+| Absent, present, borrow | `t.check(!opt)`, `t.equal(!opt, false)`, `let v .= t.require_some(opt);` |
+| Numeric tolerance | `t.approx_equal(actual, expected, tolerance)` |
+| Ordered, unordered, distinct values | `t.items_equal(a, b)`, `t.items_equal(a, b, Items.Multiset)`, `t.items_equal(a, b, Items.Set)` |
+| Nondecreasing, no duplicates | `t.is_sorted(xs)`, `t.is_unique(xs)` |
+| Bytes, JSON | `t.bytes_equal(a, b)`, `t.json_equal(a, b)` |
 
-`is_unique` and `multiset_equal` use pairwise equality for small expected tables;
-they take quadratic time and don't require a hash function. `require_some`
-returns a borrowed reference, not a copy. Use `let field .= t.require_some(json::member(row, "fields"));`
-for self-referential nodes. A present JSON null is still a present reference.
+Set comparison ignores multiplicity. Multiset comparison preserves it.
+Both and `is_unique` use pairwise equality for small tables. JSON ignores
+object order, respects array order, rejects duplicate keys and compares
+number spellings exactly. Byte diagnostics give a zero-based offset, one-based
+line and byte column, and bounded hex previews.
+
+## Rows and outcomes
+
+Use `each(values)` for a collection or `each(n)` for indices from zero through
+n minus one. Empty inputs fail. A nonempty second argument prefixes each local
+index. Numeric row IDs advance across tables in the same function.
+Use `t.named("label") { ... };` for automatic disambiguation or
+`t.named("label", Key.Id { "stable" }) { ... };` for a unique explicit key.
+An empty explicit key fails. Exit a checked row early with `t.done_row()`.
+
+- `t.count(Count.Assertions, 3)` and `t.count(Count.Cases, 2)` set exact totals.
+- `t.omit(Omit.Skip, reason)` and `t.omit(Omit.Pending, reason)` require reasons.
+  Strict mode rejects either unless explicitly allowed.
+- `t.xfail(reason) { ... };` fails on an unexpected pass.
+- `t.context(key, value) { ... };` formats the value only on failure.
+
+Use a generic helper throughout the call chain. Forward one typed call site
+to preserve the caller's line. Omitting it reports the helper line.
+
+```goose
+fn check_name<T>(t: T&, actual: u8[:], site: Site = Site { src_file(), src_line() }) {
+    t.equal(actual, "Sword", "item name", site);
+}
+```
 
 ## Generated inputs
 
-Use one `generated(n)` or property block per function. Keep table rows in
-separate functions. `check_int_monotone(n, low, high)` uses binary search
-for a predicate that changes from true to false once. Use
-`check_int_range(n, low, high)` for arbitrary predicates. Both ranges are
-inclusive. A stale case fails replay until that case runs successfully.
+Use one generator per function and keep tables separate. Replay with
+`--seed N --case I`. A stale case remains unresolved until it succeeds.
 
-## Tables, files and applications
+- `t.generated(n) { i, r => ... };` supplies an index and deterministic RNG.
+  Use `_` to ignore either. Assert on every iteration.
+- `property_int_pair(n, a_low, a_high, b_low, b_high)` supplies two integers.
+  `property_bytes(n, alphabet, max_len)` supplies a byte string.
+- `t.check_int(low, high) { x => predicate };` checks boundaries. For random
+  trials pass `Sample.Random { n }` or `Sample.Random { n, budget }` third.
+  Use `Sample.Monotone { n }` only for a predicate that changes from true
+  to false once. It uses binary search. Integer bounds are inclusive.
+- `check_int_pair`, `check_bytes` and `check_shrink` take a trailing boolean
+  predicate. A custom shrinker returns the next candidate and a continue flag.
+  See [tested examples](tests/feedback/properties.goose).
+
+## Files and inputs
+
+`temp_dir()` and `fixture(name, data)` share a directory per row or function.
+Both accept a final scope. Use `Scratch.Fresh` for isolation or
+`Scratch.At { root }` to share an explicit directory. Create nested directories
+with `t.temp_dir("a/b", Scratch.At { root })`. Copy a fixture with
+`t.fixture("copy", t.read_fixture("source"))`. Names must be relative.
+
+- `path(Base.Repo)`, `path(Base.Suite)` and `path(Base.Fixtures)` resolve roots.
+  Supply a relative path second to resolve a child. Fixtures default to the suite.
+- Use `t.check(file_exists(path))` for a file and `t.check(is_dir(path))` for
+  a directory. For either kind, test `file_exists(path) || is_dir(path)`.
+- `file_bytes_equal` checks contents, `file_id_equal` compares device and inode,
+  and `entries_equal` checks directory names in any order. `entry_names` returns
+  NUL-separated names, preserving embedded newlines.
+- `snapshot(actual, path)` compares bytes. Only `--approve` publishes changes.
+- `binary("app")` resolves a configured executable. `env_or_skip(name, hint)`
+  requires a nonempty variable. Add `EnvFormat.Lines` to pack nonempty lines
+  with NUL separators. `raw_args()` returns arguments following `--`.
+
+## Commands
 
 ```goose
 import testing;
 import process;
 
-fn test_upper(t: Test&) {
-    t.each([["a", "A"], ["a 2!", "A 2!"], ["", ""]]) { row =>
-        let input = t.fixture("input", row[0]);
-        let out, err = t.expect([t.binary("app"), input]);
-        t.bytes_equal(out, row[1]);
-        t.is_empty(err);
-    };
+fn test_command(t: Test&) {
+    let _, out, err = t.command(["/bin/echo", "ok"]);
+    t.bytes_equal(out, "ok\n");
+    t.equal(err.len, 0);
+    t.command(["/bin/sh", "-c", "echo bad >&2; exit 1"], ProcessOptions {}, Exit.Reject { "bad" });
 }
 ```
 
-`t.each(values)` uses numbered rows just like `cases`. `t.fixture(relative, data)` and `t.temp_dir(relative)` share the
-current row’s directory. Outside rows the directory belongs to the function.
-Use an explicit root to share state. Each call to `sandbox()` creates a fresh directory.
-`t.read_fixture(relative)` defaults to the suite directory unless `fixtures=`
-is configured. `t.binary("app")` resolves `binary.app=` or `GOOSE_TEST_BINARY_app`;
-it does not build the application. For compile-time inclusion use Goose’s `embed_file` with a literal path. See [project mode](README.md#configuration).
+`command` checks exit zero by default and returns status, stdout and stderr.
+`Exit.Code { n }` requires a normal exit with that code. `Exit.Reject { hint, n }`
+also requires empty stdout and the nonempty hint in stderr. Its code defaults
+to 1. Both count once. `Exit.Raw` records no assertion. It exposes timeout
+as -2, output overflow as -3 and signals as -128 minus the signal number.
 
-## Share assertions
-
-Use a generic helper throughout the call chain. Forward the caller's source
-location and include the helper context in the reason:
-
-```goose
-fn check_name<T>(t: T&, actual: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
-    t.equal(actual, "Sword", "check_name: item name", file, line);
-}
-```
-
-Without forwarding, the reported line is the assertion inside the helper.
-Built-in helpers that validate their arguments (for example `cases(0)`,
-`property_bytes`, `named("")`, `write_fixture`, process `expect` and `reject`)
-report the suite line that called them.
-`t.context(key, value) { ... };` adds context on failure. `done_row()` exits
-through nested contexts. `t.preserve(path) { ... };` still compares the file when the block exits through
-`done_row()`. Use
-`check_bytes` for byte shrinking.
-
-## Files and processes
-
-Use `file_bytes_equal(path, expected)` to compare file contents,
-`file_id_equal(left, right)` to check device and inode, and
-`entries_equal(path, names)` to compare directory entries without ordering.
-`hardlink(source, dest)` and `symlink(source, dest)` return the destination path.
-On a sandbox both arguments are sibling names relative to its root.
-
-Prefer `sandbox`, `fixture`, `make_fixture_dir`, `read_fixture`, `entry_names`,
-`is_file`, `is_dir`, `is_present`, `is_absent` and `file_bytes_equal`. `entry_names` returns NUL-separated names and
-preserves names containing newlines.
-
-With `import process`, use:
-
-```goose
-let status, stdout, stderr = t.run(argv, opts);
-let out, err = t.expect(["/bin/true"]);
-let text, warnings = t.expect(argv, opts, 0, "catalog export");
-t.reject(argv, "invalid option", opts, 1);
-```
-
-`run` returns status without asserting it. `expect` checks a normal exit;
-`reject` also checks for empty stdout and a diagnostic in stderr.
-The same three methods and `dir.fixture(relative, data)` work inside `in_sandbox`.
-Use `t.write_fixture(root, relative, data)` for an explicit directory.
-Setup operations do not count as assertions. Each `expect` or `reject` counts once.
-`run` and `expect` take an optional `ProcessOptions` after argv. For `reject`
-it follows the required stderr fragment. Both checked calls accept expected
-exit code, reason, file and line after options. Default exits are 0 and 1.
-`run` returns -2 for timeout, -3 for output overflow and -128-signal for signals.
-`ProcessOptions` inherits by default and overlays supplied entries.
-`clear_environment: true`
-replaces the environment, even with no entries. Diagnostics show variable names,
-not their values; argv and captured output can still contain sensitive text.
-Use `--keep-failed` to retain failed scratch directories.
-
-`bytes_equal`, `file_bytes_equal` and snapshot mismatches show a zero-based byte offset, one-based line and byte column (LF boundaries), and bounded hex previews.
+`ProcessOptions` overlays the environment by default. `clear_environment: true`
+replaces it. Diagnostics hide environment values, though argv and captured
+output may contain sensitive text. `t.in_sandbox() { dir => ... };` scopes
+`dir.command`, `dir.fixture` and `dir.link(source, dest, Link.Hard)` or
+`Link.Symbolic`. Links inside the sandbox require sibling names.
+`t.preserve(path) { ... };` verifies unchanged contents even on `done_row()`.

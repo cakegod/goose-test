@@ -116,7 +116,7 @@ apply_history() (
 )
 case $action in
     help|--help|-h) usage; exit 0;;
-    --version) echo 'goose-test API 3 (Goose v2026.6)'; exit 0;;
+    --version) echo 'goose-test API 4 (Goose v2026.6)'; exit 0;;
     regress) source "$here/runner/regress.sh"; exit 0;;
     --api)
         (( $# <= 1 )) || { echo 'usage: goose-test --api [topic|method|all|example]' >&2; exit 2; }

@@ -3,9 +3,9 @@ import .generate;
 // trailing Accept predicate returns true when the property holds. The chain is
 // followed within budget, accepting only failing candidates, then reports the
 // seed, original input and final shrunk value.
-fn check_shrink<Value, Shrink, Accept>(t, input: Value, budget: i64 = 256, file: u8[:] = src_file(), line: i64 = src_line()) {
+fn check_shrink<Value, Shrink, Accept>(t, input: Value, budget: i64 = 256, site: Site = Site { src_file(), src_line() }) {
     gt_record(t);
-    if budget < 0 { gt_fail_raw(t, "invalid shrink budget", file, line, "check_shrink"); }
+    if budget < 0 { gt_fail_raw(t, "invalid shrink budget", site.file, site.line, "check_shrink"); }
     if Accept(input) { return; }
     var best = input;
     var current = input;
@@ -17,23 +17,7 @@ fn check_shrink<Value, Shrink, Accept>(t, input: Value, budget: i64 = 256, file:
         remaining--;
         if !Accept(candidate) { best = candidate; }
     }
-    gt_fail_raw(t, str("--seed ", t.seed, ": counterexample ", show(input), ", shrunk to ", show(best)), file, line, "check_shrink");
-}
-// A monotone predicate permits binary search for the first failing value.
-fn check_int_monotone<Accept>(t, n: i64, low: i64, high: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if low > high { t.gt_fail_raw("expected low <= high", file, line); }
-    t.property(n, file, line) { r =>
-        let value = random_inclusive(r, low, high);
-        gt_record(t);
-        if !Accept(value) {
-            var lo = low; var hi = value;
-            while lo < hi {
-                let mid = lo + (((hi as u64) - (lo as u64)) / 2) as i64;
-                if Accept(mid) { lo = mid + 1; } else { hi = mid; }
-            }
-            gt_fail_raw(t, str("counterexample ", value, ", shrunk to ", lo), file, line, "check_int_monotone");
-        }
-    };
+    gt_fail_raw(t, str("--seed ", t.seed, ": counterexample ", show(input), ", shrunk to ", show(best)), site.file, site.line, "check_shrink");
 }
 fn boundary_ints(low: i64, high: i64) -> i64[>..] {
     if low > high { return []; }
@@ -52,25 +36,36 @@ fn boundary_ints(low: i64, high: i64) -> i64[>..] {
     sort(out);
     return out;
 }
-fn check_int_boundaries<Accept>(t, low: i64, high: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
-    let values = boundary_ints(low, high);
-    t.each(values, "", file, line) { value =>
-        gt_record(t);
-        if !Accept(value) { gt_fail_raw(t, str("boundary counterexample ", value), file, line, "check_int_boundaries"); }
-    };
-}
-// Arbitrary (not only monotone) integer property with deterministic shrinking
-// toward the low bound and seed/case replay. Failures report the minimal local
-// counterexample found by deleting half the distance to low at each step.
-fn check_int_range<Accept>(t, n: i64, low: i64, high: i64, budget: i64 = 4096, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if low > high { t.gt_fail_raw("expected low <= high", file, line); }
-    if n <= 0 { t.fail("empty parameter range", file, line); }
-    if budget < 0 { t.gt_fail_raw("invalid shrink budget", file, line); }
-    t.generated(n, file, line) { i =>
-        let r = property_rng(t.seed, i);
+enum Sample { Edges, Random { n: i64, budget: i64 = 4096 }, Monotone { n: i64 } }
+fn check_int<Accept>(t, low: i64, high: i64, sample: Sample = Sample.Edges, site: Site = Site { src_file(), src_line() }) {
+    var n = 0; var budget = 0; var monotone = false;
+    match sample {
+        Edges => {
+            let values = boundary_ints(low, high);
+            t.each(values, "", site) { value =>
+                gt_record(t);
+                if !Accept(value) { gt_fail_raw(t, str("boundary counterexample ", value), site.file, site.line, "check_int"); }
+            };
+            return;
+        },
+        Random draw => { n = draw.n; budget = draw.budget; },
+        Monotone draw => { n = draw.n; monotone = true; },
+    }
+    if low > high { t.gt_fail_raw("expected low <= high", site.file, site.line); }
+    if n <= 0 { t.check(false, "empty parameter range", site); }
+    if budget < 0 { t.gt_fail_raw("invalid shrink budget", site.file, site.line); }
+    t.generated(n, site) { _, r =>
         let value = random_inclusive(r, low, high);
         gt_record(t);
         if !Accept(value) {
+            if monotone {
+                var lo = low; var hi = value;
+                while lo < hi {
+                    let mid = lo + (((hi as u64) - (lo as u64)) / 2) as i64;
+                    if Accept(mid) { lo = mid + 1; } else { hi = mid; }
+                }
+                gt_fail_raw(t, str("counterexample ", value, ", shrunk to ", lo), site.file, site.line, "check_int");
+            }
             var best = value;
             var changed = true;
             let distance = (value as u64) - (low as u64);
@@ -96,19 +91,18 @@ fn check_int_range<Accept>(t, n: i64, low: i64, high: i64, budget: i64 = 4096, f
                     if !Accept(candidate) { best = candidate; changed = true; }
                 }
             }
-            gt_fail_raw(t, str("counterexample ", value, ", shrunk to ", best, " (range ", low, "..", high, ")"), file, line, "check_int_range");
+            gt_fail_raw(t, str("counterexample ", value, ", shrunk to ", best, " (range ", low, "..", high, ")"), site.file, site.line, "check_int");
         }
     };
 }
 // Deterministic multi-variable integer shrinker. Small domains are scanned
 // exhaustively for the lexicographically smallest failing (a, b); larger
 // domains shrink each coordinate toward its low bound and keep failures only.
-fn check_int_pair<Accept>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i64, budget: i64 = 4096, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if a_low > a_high || b_low > b_high { t.gt_fail_raw("expected valid property ranges", file, line); }
-    if n <= 0 { t.fail("empty parameter range", file, line); }
-    if budget < 0 { t.gt_fail_raw("invalid shrink budget", file, line); }
-    t.generated(n, file, line) { i =>
-        let r = property_rng(t.seed, i);
+fn check_int_pair<Accept>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i64, budget: i64 = 4096, site: Site = Site { src_file(), src_line() }) {
+    if a_low > a_high || b_low > b_high { t.gt_fail_raw("expected valid property ranges", site.file, site.line); }
+    if n <= 0 { t.check(false, "empty parameter range", site); }
+    if budget < 0 { t.gt_fail_raw("invalid shrink budget", site.file, site.line); }
+    t.generated(n, site) { _, r =>
         let a = random_inclusive(r, a_low, a_high);
         let b = random_inclusive(r, b_low, b_high);
         gt_record(t);
@@ -153,15 +147,15 @@ fn check_int_pair<Accept>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high
                     }
                 }
             }
-            gt_fail_raw(t, str("counterexample (", a, ", ", b, "), shrunk to (", best_a, ", ", best_b, ")"), file, line, "check_int_pair");
+            gt_fail_raw(t, str("counterexample (", a, ", ", b, "), shrunk to (", best_a, ", ", best_b, ")"), site.file, site.line, "check_int_pair");
         }
     };
 }
 // Delete chunks, then individual bytes. The budget bounds expensive predicates.
 // This also works for non-monotone predicates. Never report a passing candidate.
-fn check_bytes<Accept>(t, input: u8[:], budget: i64 = 256, file: u8[:] = src_file(), line: i64 = src_line()) {
+fn check_bytes<Accept>(t, input: u8[:], budget: i64 = 256, site: Site = Site { src_file(), src_line() }) {
     gt_record(t);
-    if budget < 0 { gt_fail_raw(t, "invalid shrink budget", file, line, "check_bytes"); }
+    if budget < 0 { gt_fail_raw(t, "invalid shrink budget", site.file, site.line, "check_bytes"); }
     if Accept(input) { return; }
     var best = str(input);
     var size = best.len;
@@ -175,5 +169,5 @@ fn check_bytes<Accept>(t, input: u8[:], budget: i64 = 256, file: u8[:] = src_fil
         }
         size /= 2;
     }
-    gt_fail_raw(t, str("--seed ", t.seed, ": counterexample ", input.len, " bytes, shrunk to ", best.len, " bytes: ", show(best[..])), file, line, "check_bytes");
+    gt_fail_raw(t, str("--seed ", t.seed, ": counterexample ", input.len, " bytes, shrunk to ", best.len, " bytes: ", show(best[..])), site.file, site.line, "check_bytes");
 }

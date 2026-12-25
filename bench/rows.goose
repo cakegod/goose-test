@@ -4,7 +4,7 @@ import process from "../process";
 fn test_rows(t: Test&) {
     for i in 4 {
         t.named(str("row", i)) {
-            let _, _ = t.expect(["/bin/sleep", "0.25"], ProcessOptions {});
+            let _, _, _ = t.command(["/bin/sleep", "0.25"], ProcessOptions {});
         };
     }
 }

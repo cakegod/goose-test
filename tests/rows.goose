@@ -6,5 +6,5 @@ fn test_matrix(t: Test&) {
     }
 }
 fn test_indices(t: Test&) {
-    t.cases(3) { i => t.equal(i, 1); };
+    t.each(3) { i => t.equal(i, 1); };
 }

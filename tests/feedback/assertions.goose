@@ -3,28 +3,28 @@ import process from "../../process";
 // M4, M5, m3: typed collection/range/identity assertions and reusable
 // fixture/directory helpers in testing (no process import required for files).
 fn test_collections(t: Test&) {
-    t.contains_item([1, 2, 3], 2, "contains item");
-    t.excludes_item([1, 2, 3], 4, "excludes item");
-    t.items_equal([1, 2], [1, 2], "same items");
-    t.set_equal([1, 2], [2, 1], "same set");
-    t.less_than(1, 2, "less");
-    t.greater_than(3, 2, "greater");
-    t.is_in_range(5, 0, 10, "in range");
+    t.compare([1, 2, 3], 2, "contains item") { a, b => contains(a, b) };
+    t.compare([1, 2, 3], 4, "excludes item") { a, b => !contains(a, b) };
+    t.items_equal([1, 2], [1, 2], Items.Ordered, "same items");
+    t.items_equal([1, 2], [2, 1], Items.Set, "same set");
+    t.compare(1, 2, "less") { a, b => a < b };
+    t.compare(3, 2, "greater") { a, b => a > b };
+    t.check(5 >= 0 && 5 <= 10, "in range");
     t.equal("a", "a", "equal reason");
-    t.not_equal("a", "b", "not equal reason");
+    t.compare("a", "b", "not equal reason") { a, b => a != b };
     t.bytes_equal("a", "a", "bytes reason");
     t.approx_equal(1.0, 1.0, 0.1, "approx reason");
-    t.is_true(true, "boolean reason");
+    t.check(true, "boolean reason");
 }
 fn test_files_and_links(t: Test&) {
-    let dir = t.sandbox();
-    t.write_fixture(dir, "a/b.txt", "data");
-    t.make_fixture_dir(dir, "empty/sub");
-    let link = t.symlink(str(dir, "/a/b.txt"), str(dir, "/alias"));
-    let hard = t.hardlink(str(dir, "/a/b.txt"), str(dir, "/hard"));
+    let dir = t.temp_dir("", Scratch.Fresh);
+    t.fixture("a/b.txt", "data", Scratch.At { dir });
+    t.temp_dir("empty/sub", Scratch.At { dir });
+    let link = t.link(str(dir, "/a/b.txt"), str(dir, "/alias"), Link.Symbolic);
+    let hard = t.link(str(dir, "/a/b.txt"), str(dir, "/hard"), Link.Hard);
     t.file_id_equal(str(dir, "/a/b.txt"), link);
     t.file_id_equal(link, hard, "hardlink identity");
     t.entries_equal(dir, ["a", "alias", "empty", "hard"]);
-    t.is_not_empty(t.entry_names(dir));
-    t.file_bytes_equal(t.write_fixture(dir, "x.txt", "abc"), "abc");
+    t.check(t.entry_names(dir).len > 0);
+    t.file_bytes_equal(t.fixture("x.txt", "abc", Scratch.At { dir }), "abc");
 }

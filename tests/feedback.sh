@@ -81,7 +81,7 @@ run_status M1_args_empty 0 ./goose-test verify tests/feedback/args_empty.goose -
 must_grep M1_args_empty '[debug] 1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
 must_grep M1_args_empty '[native] 1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
 
-# M2: t.fail records one assertion and --strict accepts a fail-only test.
+# M2: t.check(false, reason) records one assertion and --strict accepts a fail-only test.
 run_status M2_failcount 1 ./goose-test run tests/feedback/failcount.goose --debug --strict --quiet
 must_grep M2_failcount 'FAIL failcount::test_fail_only: failcount.goose:5: failure: explicit failure'
 must_grep M2_failcount 'assertions=1'
@@ -90,10 +90,10 @@ must_not_grep M2_failcount 'no assertions'
 # M3: assertion failures include test, file, line, expected, actual and reason.
 M3_cases=(
   'test_is_true|messages.goose:3:|expected true, got false|[reason one]|'
-  'test_prefix|messages.goose:4:|expected prefix gem, got item|[prefix reason]|'
+  'test_prefix|messages.goose:4:|comparison failed: actual item, expected gem|[prefix reason]|'
   'test_row|messages.goose:5:|row '\''has space'\'': expected 2, got 1|[eq reason]|messages::test_row[has%20space]'
   'test_approx_equal|messages.goose:6:|expected 2.0 +/- 0.1, got 1.0|[tol reason]|'
-  'test_contains|messages.goose:7:|expected to contain zz in abc|[needle reason]|'
+  'test_contains|messages.goose:7:|comparison failed: actual abc, expected zz|[needle reason]|'
 )
 for entry in "${M3_cases[@]}"; do
     IFS='|' read -r name p1 p2 p3 p4 <<<"$entry"
@@ -111,11 +111,11 @@ must_grep M4_M5_assertions '2 passed, 0 failed, 0 skipped; 0 iterations; functio
 run_status M4_M5_fixtures 0 ./goose-test run tests/feedback/fixtures.goose --native --quiet
 must_grep M4_M5_fixtures '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=12'
 run_status M4_m3_contains_fail 1 ./goose-test run tests/feedback/assertions_fail.goose --debug --filter test_contains_item --quiet
-must_grep M4_m3_contains_fail 'assertions_fail.goose:3: failure: expected collection to contain 3, got [1, 2] [item reason]'
+must_grep M4_m3_contains_fail 'assertions_fail.goose:3: failure: comparison failed: actual [1, 2], expected 3 [item reason]'
 run_status M4_m3_same_items_fail 1 ./goose-test run tests/feedback/assertions_fail.goose --debug --filter test_items_equal --quiet
 must_grep M4_m3_same_items_fail 'assertions_fail.goose:4: failure: item 1 differs: expected 3, got 2 [items reason]'
 run_status M4_m3_less_fail 1 ./goose-test run tests/feedback/assertions_fail.goose --debug --filter test_less_than --quiet
-must_grep M4_m3_less_fail 'assertions_fail.goose:5: failure: expected 3 < 2 [less reason]'
+must_grep M4_m3_less_fail 'assertions_fail.goose:5: failure: comparison failed: actual 3, expected 2 [less reason]'
 run_status m3_same_file_fail 1 ./goose-test run tests/feedback/assertions_fail.goose --debug --filter test_file_id_equal --quiet
 must_grep m3_same_file_fail 'assertions_fail.goose:10: failure: expected same file: '
 must_grep m3_same_file_fail 'have different device/inode [identity reason]'
@@ -251,7 +251,7 @@ run_status M11_link_list 1 ./goose-test list tests/feedback/link_fail.goose
 must_grep M11_link_list "unresolved reference to 'gt_missing_symbol_for_link_check'"
 must_not_grep M11_link_list 'link_fail::test_link'
 run_status M14_helper_bad 3 ./goose-test check tests/feedback/helper_bad.goose
-must_grep M14_helper_bad 'helper helper at tests/feedback/helper_bad.goose:2 takes Test& and calls t.is_true; make it generic in t: fn helper<T>(t: T&, ...)'
+must_grep M14_helper_bad 'helper helper at tests/feedback/helper_bad.goose:2 takes Test& and calls t.check; make it generic in t: fn helper<T>(t: T&, ...)'
 must_grep_count M14_helper_bad 'takes Test&' 1
 run_status M14_helper_good 0 ./goose-test check tests/feedback/helper_good.goose
 
@@ -367,9 +367,9 @@ run_status R1_proj_reserved 3 bash -c 'cd "$1" && exec "$2" --list' _ "$out/proj
 must_grep R1_proj_reserved 'suite module name conflicts with framework package: std'
 rm -rf .cache/goose/feedback-snapshot .cache/goose/history/tests/feedback/snapshot.goose.approved
 mkdir -p "$out/short/tests"
-printf 'import testing;\nimport process;\nfn test_short_process(t: Test&) { let _ = t.expect(["/bin/true"]); }\n' > "$out/short/tests/process.goose"
-printf 'import testing;\nfn test_short_testing(t: Test&) { t.is_true(true); }\n' > "$out/short/tests/testing.goose"
-printf 'import testing;\nimport process;\nfn test_short_sibling(t: Test&) { let _ = t.expect(["/bin/true"]); }\n' > "$out/short/tests/foo.goose"
+printf 'import testing;\nimport process;\nfn test_short_process(t: Test&) { let _ = t.command(["/bin/true"]); }\n' > "$out/short/tests/process.goose"
+printf 'import testing;\nfn test_short_testing(t: Test&) { t.check(true); }\n' > "$out/short/tests/testing.goose"
+printf 'import testing;\nimport process;\nfn test_short_sibling(t: Test&) { let _ = t.command(["/bin/true"]); }\n' > "$out/short/tests/foo.goose"
 for suite in process testing foo; do
     run_status "R3_short_$suite" 0 ./goose-test run "$out/short/tests/$suite.goose" --native --quiet
     must_grep "R3_short_$suite" '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
@@ -447,7 +447,7 @@ must_grep_count m2_update 'SNAPSHOT UPDATED' 1
 # m4: approved early row exit; bare return still fails and names the row.
 run_status m4_done_row 1 ./goose-test run tests/feedback/done_row.goose --native --verbose
 must_grep m4_done_row 'PASS done_row::test_early[has%20space]'
-must_grep m4_done_row "FAIL done_row::test_bare: incomplete callback: bare return escaped row 'early exit'; use t.done_row() or t.skip()"
+must_grep m4_done_row "FAIL done_row::test_bare: incomplete callback: bare return escaped row 'early exit'; use t.done_row() or t.omit(Omit.Skip, reason)"
 run_status nested 0 ./goose-test verify tests/feedback/done_row.goose --filter nested --strict --verbose
 must_grep_count nested '1 passed, 0 failed' 2
 must_grep m4_done_row '2 passed, 1 failed, 0 skipped'
@@ -493,10 +493,10 @@ grep -Fq '<testcase name="xfail_edges::test_xf_skip" classname="native"><skipped
 grep -Fq '<testcase name="xfail_edges::test_xf_pending" classname="native"><skipped type="pending" message="pending inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges did not keep pending'
 must_line_count xfail_edges_json "$out/xfail_edges.jsonl" 5
 run_status bare_second 1 ./goose-test run tests/feedback/row_edges.goose --native --quiet --filter bare_second
-must_grep bare_second "incomplete callback: bare return escaped row 'second'; use t.done_row() or t.skip()"
+must_grep bare_second "incomplete callback: bare return escaped row 'second'; use t.done_row() or t.omit(Omit.Skip, reason)"
 must_not_grep bare_second 'firstsecond'
 run_status bare_numeric 1 ./goose-test run tests/feedback/row_edges.goose --native --quiet --filter bare_numeric
-must_grep bare_numeric "incomplete callback: bare return escaped row '1'; use t.done_row() or t.skip()"
+must_grep bare_numeric "incomplete callback: bare return escaped row '1'; use t.done_row() or t.omit(Omit.Skip, reason)"
 must_not_grep bare_numeric "escaped row '01'"
 run_status expect_skip 0 ./goose-test run tests/feedback/expect_skip.goose --native --quiet --allow-skipped
 must_grep expect_skip '2 passed, 0 failed, 1 skipped; 4 iterations; functions=2, assertions=2, pending=1'
@@ -512,18 +512,32 @@ must_grep m7_project_pending '0 passed, 0 failed, 0 skipped; 0 iterations; funct
 run_status m7_project_allow 0 env GOOSE_TEST_LEGACY_MODE=1 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet --allow-skipped
 must_grep m7_project_allow '0 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1, pending=1'
 
+run_status reduced 1 ./goose-test verify tests/feedback/reduced.goose --strict
+must_grep_count reduced '2 passed, 6 failed' 2
+for message in 'incomplete callback' 'invalid case label: empty id' 'cannot write fixture' 'expected nonzero status and diagnostic' 'no assertions' 'empty parameter range'; do
+    must_grep_count reduced "$message" 2
+done
+cat >"$out/bad_site.goose" <<'GOOSE'
+import testing;
+fn test_bad(t: Test&) { let _ = t.temp_dir("dir", Scratch.Shared, "root"); }
+GOOSE
+run_status bad_site 3 ./goose-test check "$out/bad_site.goose"
+must_grep bad_site 'Site'
+
 run_status api 0 ./goose-test verify tests/feedback/api.goose --strict --verbose
 must_grep_count api '3 passed, 0 failed' 2
 run_status api_fail 1 ./goose-test verify tests/feedback/api_fail.goose --json "$out/api_fail.jsonl"
 must_grep_count api_fail '0 passed, 12 failed' 2
-for check in is_true is_false is_empty is_not_empty is_sorted is_unique is_some is_none require_some multiset_equal is_file is_dir; do
+file_count api_check "$out/api_fail.jsonl" '"check":"check"' 10
+file_count api_equal "$out/api_fail.jsonl" '"check":"equal"' 6
+for check in is_sorted is_unique require_some items_equal; do
     file_count "api_$check" "$out/api_fail.jsonl" "\"check\":\"$check\"" 2
 done
 must_grep_count api_fail 'duplicate at indices 0 and 2: 1' 2
 must_grep_count api_fail 'missing occurrence at expected index 1' 2
 must_grep_count api_fail 'expected present reference [required]' 2
 run_status helper_sandbox 3 ./goose-test check tests/feedback/helper_sandbox.goose
-must_grep helper_sandbox 'takes Test& and calls ctx.sandbox; make it generic in ctx'
+must_grep helper_sandbox 'takes Test& and calls ctx.temp_dir; make it generic in ctx'
 
 if (( failures > 0 )); then
     echo "feedback: $failures check(s) failed" >&2

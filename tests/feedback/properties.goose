@@ -5,19 +5,19 @@ fn shrink_toward_zero(n: i64) -> i64, bool {
     return n - 1, true;
 }
 fn test_property(t: Test&) {
-    t.property(5) { r => let n = rand_u64(r); t.equal((n >> 1) << 1, n & ~(1 as u64)); };
+    t.generated(5) { _, r => let n = rand_u64(r); t.equal((n >> 1) << 1, n & ~(1 as u64)); };
 }
 fn test_property_int_pair(t: Test&) {
-    t.property_int_pair(5, 0, 10, 0, 10) { a, b => t.is_true(a >= 0 && a <= 10 && b >= 0 && b <= 10); };
+    t.property_int_pair(5, 0, 10, 0, 10) { a, b => t.check(a >= 0 && a <= 10 && b >= 0 && b <= 10); };
 }
 fn test_property_bytes(t: Test&) {
-    t.property_bytes(4, "ab\n", 3) { s => t.is_true(s.len <= 3); };
+    t.property_bytes(4, "ab\n", 3) { s => t.check(s.len <= 3); };
 }
 fn test_check_int_boundaries(t: Test&) {
-    t.check_int_boundaries(-2, 3) { n => n >= -2 && n <= 3 };
+    t.check_int(-2, 3) { n => n >= -2 && n <= 3 };
 }
 fn test_check_int_range(t: Test&) {
-    t.check_int_range(5, 0, 20) { n => n >= 0 && n <= 20 };
+    t.check_int(0, 20, Sample.Random { 5 }) { n => n >= 0 && n <= 20 };
 }
 fn test_check_int_pair(t: Test&) {
     t.check_int_pair(5, 0, 5, 0, 5) { a, b => a >= 0 && b >= 0 };

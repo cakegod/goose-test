@@ -1,14 +1,14 @@
-// goose-test API 3 (Goose v2026.6). Save as tests/agent.goose.
+// goose-test API 4 (Goose v2026.6). Save as tests/agent.goose.
 // goose-test agent::test_values --debug       fast feedback
 // goose-test agent --both --json -            verify both backends
 // goose-test --failed                         replay recorded failures
 // Strict by default. Check each test, row and generated iteration.
-// Actual first, expected second, optional reason, then caller file and line.
+// Actual first, expected second, optional reason, then optional Site.
 import testing;
 import process;
 
-fn check_value<T>(t: T&, actual: i64, expected: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
-    t.equal(actual, expected, "double", file, line);
+fn check_value<T>(t: T&, actual: i64, expected: i64, site: Site = Site { src_file(), src_line() }) {
+    t.equal(actual, expected, "double", site);
 }
 fn test_values(t: Test&) {
     t.each([[0, 0], [1, 2], [-3, -6]]) { row => check_value(t, row[0] * 2, row[1]); };
@@ -19,16 +19,16 @@ fn test_values(t: Test&) {
 fn test_upper(t: Test&) {
     t.each([["a", "A"], ["a 2!", "A 2!"], ["", ""]]) { row =>
         let input = t.fixture("input", row[0]);
-        let out, err = t.expect([t.binary("app"), input]);
+        let _, out, err = t.command([t.binary("app"), input]);
         t.bytes_equal(out, row[1]);
-        t.is_empty(err);
+        t.equal(err.len, 0);
     };
 }
 
-// Use is_true(ok) and is_false(ok) for booleans. Typed comparisons end in _equal.
+// Use t.check(ok) or t.check(!ok). Use t.compare(a, b) { x, y => x < y }; for both values on failure.
 // t.json_equal(a, b) ignores object order. Arrays are ordered. 1 differs from 1.0.
-// t.reject(argv, "diagnostic") requires exit 1, empty stdout and matching stderr.
-// Implicit fixtures are per row. Use t.write_fixture(root, name, data) to share.
+// t.command(argv, ProcessOptions {}, Exit.Reject { "diagnostic" }) requires exit 1, empty stdout and matching stderr.
+// Implicit fixtures are per row. Use t.fixture(name, data, Scratch.At { root }) to share.
 // Use one generated property per function. Replay with --seed N --case I.
-// Stable row IDs use t.named_id("id", "label") { ... }; and suite::test_name[id].
+// Stable row IDs use t.named("label", Key.Id { "id" }) { ... }; and suite::test_name[id].
 // --list discovers functions. list SUITE --rows executes code and can have side effects.

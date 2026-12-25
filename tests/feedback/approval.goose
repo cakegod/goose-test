@@ -2,14 +2,14 @@ import testing;
 import os;
 fn test_agreement(t: Test&) {
     var label: u8[>..] = [];
-    if !env("GT_LABEL", label) { t.fail("backend required"); }
-    let dir = t.make_fixture_dir(t.repo_root(), ".cache/goose/feedback-snapshot");
+    if !env("GT_LABEL", label) { t.check(false, "backend required"); }
+    let dir = t.temp_dir(".cache/goose/feedback-snapshot", Scratch.At { t.path(Base.Repo) });
     t.snapshot("common", str(dir, "/first"));
     t.snapshot(label, str(dir, "/second"));
 }
 fn test_incomplete(t: Test&) {
     t.snapshot("candidate", ".cache/goose/feedback-snapshot/first");
-    t.fail("later failure");
+    t.check(false, "later failure");
 }
 fn test_duplicate(t: Test&) {
     t.snapshot("a", ".cache/goose/feedback-snapshot/first");

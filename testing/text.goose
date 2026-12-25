@@ -1,16 +1,4 @@
-fn contains(t, text: u8[:], part: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { gt_record(t);
-    if find(text, part) < 0 { gt_fail_raw(t, str("expected to contain ", show(part), " in ", show(text), note(reason)), file, line, "contains", show(text), show(part)); }
-}
-fn excludes(t, text: u8[:], part: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { gt_record(t);
-    if find(text, part) >= 0 { gt_fail_raw(t, str("expected not to contain ", show(part), " in ", show(text), note(reason)), file, line, "excludes", show(text), show(part)); }
-}
-fn starts_with(t, value: u8[:], part: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { gt_record(t);
-    if !starts_with(value, part) { gt_fail_raw(t, str("expected prefix ", show(part), ", got ", show(value), note(reason)), file, line, "starts_with", show(value), show(part)); }
-}
-fn ends_with(t, value: u8[:], part: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { gt_record(t);
-    if !ends_with(value, part) { gt_fail_raw(t, str("expected suffix ", show(part), ", got ", show(value), note(reason)), file, line, "ends_with", show(value), show(part)); }
-}
-fn bytes_equal(t, actual: u8[:], expected: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { gt_record(t); gt_compare_bytes(t, actual, expected, "bytes", file, line, reason, "bytes_equal"); }
+fn bytes_equal(t, actual: u8[:], expected: u8[:], reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) { gt_record(t); gt_compare_bytes(t, actual, expected, "bytes", site.file, site.line, reason, "bytes_equal"); }
 // Object order is irrelevant, arrays are ordered, and numbers compare by exact
 // JSON token: 1, 1.0 and 1e0 differ. Use numeric assertions for tolerance.
 struct JsonDiff { path: u8[] = [], issue: u8[] = [], actual: u8[] = [], expected: u8[] = [] }
@@ -169,22 +157,22 @@ fn tokenize_json(text: u8[:]) -> bool, u8[>..] {
     }
     return true, out;
 }
-fn json_equal(t, actual: u8[:], expected: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
+fn json_equal(t, actual: u8[:], expected: u8[:], reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
     gt_record(t);
     let left_ok, left_tokens = tokenize_json(actual);
-    if !left_ok { gt_fail_raw(t, str("invalid JSON in actual: ", left_tokens, note(reason)), file, line, "json_equal"); return; }
+    if !left_ok { gt_fail_raw(t, str("invalid JSON in actual: ", left_tokens, note(reason)), site.file, site.line, "json_equal"); return; }
     let right_ok, right_tokens = tokenize_json(expected);
-    if !right_ok { gt_fail_raw(t, str("invalid JSON in expected: ", right_tokens, note(reason)), file, line, "json_equal"); return; }
+    if !right_ok { gt_fail_raw(t, str("invalid JSON in expected: ", right_tokens, note(reason)), site.file, site.line, "json_equal"); return; }
     var ad: json::Node[>..] = []; var ab: u8[>..] = [];
     var bd: json::Node[>..] = []; var bb: u8[>..] = [];
     let l, le = json::parse(left_tokens, ad, ab); let r, re = json::parse(right_tokens, bd, bb);
-    if !l { gt_fail_raw(t, str("invalid JSON in actual: ", le, note(reason)), file, line, "json_equal"); return; }
-    if !r { gt_fail_raw(t, str("invalid JSON in expected: ", re, note(reason)), file, line, "json_equal"); return; }
+    if !l { gt_fail_raw(t, str("invalid JSON in actual: ", le, note(reason)), site.file, site.line, "json_equal"); return; }
+    if !r { gt_fail_raw(t, str("invalid JSON in expected: ", re, note(reason)), site.file, site.line, "json_equal"); return; }
     var steps = [-1; 257];
     if !gt_same_json(l, r, 0, steps) {
         let diff = gt_json_diff(l, r, steps);
         let path = diff.path[..];
         let message = if diff.issue.len > 0 { str(diff.issue, " at ", path) } else { str("JSON differs at ", path, ": expected ", diff.expected, ", got ", diff.actual) };
-        gt_fail_raw(t, str(message, note(reason)), file, line, "json_equal", diff.actual, diff.expected, path);
+        gt_fail_raw(t, str(message, note(reason)), site.file, site.line, "json_equal", diff.actual, diff.expected, path);
     }
 }

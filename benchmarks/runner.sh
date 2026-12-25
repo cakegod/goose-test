@@ -37,22 +37,22 @@ make_scaling() {
     case $kind in
         named) cat >"$file" <<EOF
 import testing from "../../../../testing";
-fn test_named(t: Test&) { for i in $n { t.named(str(i)) { t.is_true(true); }; } }
+fn test_named(t: Test&) { for i in $n { t.named(str(i)) { t.check(true); }; } }
 EOF
             ;;
         indexed) cat >"$file" <<EOF
 import testing from "../../../../testing";
-fn test_indexed(t: Test&) { t.cases($n) { i => t.is_true(true); }; }
+fn test_indexed(t: Test&) { t.each($n) { i => t.check(true); }; }
 EOF
             ;;
         generated) cat >"$file" <<EOF
 import testing from "../../../../testing";
-fn test_generated(t: Test&) { t.generated($n) { i => t.is_true(true); }; }
+fn test_generated(t: Test&) { t.generated($n) { i, _ => t.check(true); }; }
 EOF
             ;;
         failed) cat >"$file" <<EOF
 import testing from "../../../../testing";
-fn test_failures(t: Test&) { for i in $n { t.named(str(i)) { t.is_true(i % 8 != 0); }; } }
+fn test_failures(t: Test&) { for i in $n { t.named(str(i)) { t.check(i % 8 != 0); }; } }
 EOF
             ;;
     esac
@@ -117,7 +117,7 @@ generate_workers() {
             if [[ $kind == crash ]] && (( i % 4 == 0 )); then
                 echo "fn test_$i(t: Test&) { abort(\"contained\"); }"
             else
-                echo "fn test_$i(t: Test&) { t.generated(1000) { j => t.is_true(j >= 0); }; }"
+                echo "fn test_$i(t: Test&) { t.generated(1000) { j, _ => t.check(j >= 0); }; }"
             fi
         done
     } >"$file"
@@ -145,7 +145,7 @@ trap 'rm -rf "$builddir"' EXIT
 mkdir -p "$builddir"
 cat >"$builddir/sample.goose" <<'EOF'
 import testing from "../../../testing";
-fn test_sample(t: Test&) { t.generated(100) { i => t.is_true(i >= 0); }; }
+fn test_sample(t: Test&) { t.generated(100) { i, _ => t.check(i >= 0); }; }
 EOF
 native_gt="$root/.cache/goose/gt-$(printf '%s' "$buildrel/sample.goose/parallel" | sha256sum | cut -d' ' -f1)"
 debug_gt="$root/.cache/goose/gt-$(printf '%s' "$buildrel/sample.goose/serial" | sha256sum | cut -d' ' -f1)"

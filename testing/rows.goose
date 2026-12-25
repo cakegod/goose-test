@@ -1,19 +1,18 @@
-fn named<Body>(t, label: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
-    let id, error = t.gt_unique_label(label, false);
-    if error.len > 0 { t.fail(error, file, line); return; }
-    t.gt_run_row(id, label, -1, false, file, line) { Body(); };
+enum Key { Auto, Id { value: const u8[:] } }
+fn named<Body>(t, label: u8[:], key: Key = Key.Auto, site: Site = Site { src_file(), src_line() }) {
+    match key {
+        Auto => { t.gt_named(label, label, false, site.file, site.line) { Body(); }; },
+        Id id => { t.gt_named(label, id.value, true, site.file, site.line) { Body(); }; },
+    }
 }
-fn named_id<Body>(t, id: u8[:], label: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
-    let value, error = t.gt_unique_label(id, true);
-    if error.len > 0 { t.fail(error, file, line); return; }
-    t.gt_run_row(value, label, -1, false, file, line) { Body(); };
-}
-fn cases<Body>(t, n: i64, prefix: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
-    t.gt_cases(n, prefix, file, line) { i => Body(i); };
+fn gt_named<Body>(t, label: u8[:], id: u8[:], explicit: bool, file: u8[:], line: i64) {
+    let key, error = t.gt_unique_label(id, explicit);
+    if error.len > 0 { t.check(false, error, Site { file, line }); return; }
+    t.gt_run_row(key, label, -1, false, file, line) { Body(); };
 }
 // Approved early exit from a row callback. A bare `return` still fails.
-fn done_row(t, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if t.iteration < 0 || t.in_generated { t.gt_fail_raw("done_row requires a named or numeric row", file, line); }
+fn done_row(t, site: Site = Site { src_file(), src_line() }) {
+    if t.iteration < 0 || t.in_generated { t.gt_fail_raw("done_row requires a named or numeric row", site.file, site.line); }
     t.row_done = true;
     return "" from execute;
 }

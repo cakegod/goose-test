@@ -16,7 +16,8 @@ while read -r topic methods; do
     diff -u <(tr ' ' '\n' <<<"$methods" | sort) <(public_methods "$source")
     diff -u <(public_methods "$source") <(./goose-test --api "$topic" | sed -nE 's/^t\.([[:alnum:]_]+)\(.*/\1/p' | sort)
 done <runner/api.inc
-test "$(./goose-test --api core | grep -c '^t\.')" = 5
+./goose-test --api command | grep -Fq 'exit: Exit = Exit.Code { 0 }, reason: u8[:] = "") -> i64, u8[>..], u8[>..]'
+test "$(./goose-test --api core | grep -c '^t\.')" = 4
 test "$(./goose-test --api json_equal | grep -c '^t\.')" = 1
 ./goose-test --api json_equal | grep -Fxq 't.json_equal(actual: u8[:], expected: u8[:], reason: u8[:] = "")'
 if ./goose-test --api unknown >/dev/null 2>&1; then exit 1; else test "$?" = 2; fi
@@ -27,16 +28,10 @@ missing=$(comm -23 <(public_methods testing/*.goose process/process.goose) <(
         sed 's/^\.//;s/($//' | sort -u
 ))
 if [[ -n $missing ]]; then echo "Missing API examples for $missing" >&2; exit 1; fi
-# Every unary predicate takes the same trailing reason and location fields.
+# Count every public declaration including overloads, across all topics.
+test "$(public_methods testing/*.goose process/process.goose | wc -l)" -le 40
 awk '
-    /^fn / && /\(t, [[:alnum:]_]+(: [^,]+)?, reason: / {
-        name=$2; sub(/[(<].*/, "", name)
-        if (name !~ /^is_/ && name!="require_some") {print "Unexpected unary assertion: " name; exit 1}
-        if (!/reason: u8\[:\] = "", file: u8\[:\] = src_file\(\), line: i64 = src_line\(\)/) exit 1
+    /^fn / && /reason: u8\[:\] = ""/ && !/^fn gt_/ {
+        if (!/reason: u8\[:\] = "", site: Site = Site \{ src_file\(\), src_line\(\) \}/) exit 1
     }
-' testing/*.goose
-for pair in 'is_true is_false' 'is_empty is_not_empty' 'is_some is_none' 'is_present is_absent' \
-            'less_than greater_than' 'contains excludes' 'contains_item excludes_item' \
-            'hardlink symlink'; do
-    grep -Fwq "$pair" runner/api.inc
-done
+' testing/*.goose process/process.goose

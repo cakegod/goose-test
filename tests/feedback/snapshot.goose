@@ -1,7 +1,7 @@
 import testing from "../../testing";
 // m2: snapshot approval only writes with --approve and reports the diff.
 fn test_snapshot(t: Test&) {
-    let dir = t.make_fixture_dir(t.repo_root(), ".cache/goose/feedback-snapshot");
+    let dir = t.temp_dir(".cache/goose/feedback-snapshot", Scratch.At { t.path(Base.Repo) });
     let path = str(dir, "/snapshot.txt");
     var value: u8[>..] = [];
     let actual: u8[>..] = if env("GT_SNAPSHOT_VALUE", value) { str(value) } else { "new value\n" };

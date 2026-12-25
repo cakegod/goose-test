@@ -17,9 +17,9 @@ fn main() {
             if mode == "raw" {
                 for x in xs { if x == 0 { abort("zero"); } checksum += x; }
             } else if mode == "assert" {
-                for x in xs { t.is_true(x != 0); checksum += x; }
+                for x in xs { t.check(x != 0); checksum += x; }
             } else {
-                t.generated(xs.len) { i => let x = xs[i]; t.is_true(x != 0); checksum += x; };
+                t.generated(xs.len) { i, _ => let x = xs[i]; t.check(x != 0); checksum += x; };
             }
         };
         let elapsed = clock_ns() - start;

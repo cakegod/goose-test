@@ -13,16 +13,16 @@ import testing;
 import process;
 fn test_numbers(t: Test&) {
     t.each([1, 2, 3]) { n => t.equal(n + n, n * 2); };
-    t.each(["zero", "one"]) { text => t.is_not_empty(text); };
+    t.each(["zero", "one"]) { text => t.check(text.len > 0); };
 }
 fn test_files(t: Test&) {
     let path = t.fixture("a/b.txt", "data");
     t.file_bytes_equal(path, "data");
-    t.is_dir(t.temp_dir("out/nested"));
+    t.check(is_dir(t.temp_dir("out/nested")));
     t.equal(t.read_fixture("fixtures/input"), "original");
 }
 fn test_cli(t: Test&) {
-    let out, _ = t.expect([t.binary("echo"), "ok"]);
+    let _, out, _ = t.command([t.binary("echo"), "ok"]);
     t.equal(out, "ok\n");
 }
 GOOSE
@@ -65,7 +65,7 @@ cd "$project"
 cat >tests/process_stdin.goose <<'GOOSE'
 import testing;
 import process;
-fn test_true(t: Test&) { let _, _ = t.expect(["/bin/true"], ProcessOptions {}); }
+fn test_true(t: Test&) { let _, _, _ = t.command(["/bin/true"], ProcessOptions {}); }
 GOOSE
 bin=$("$runner" build tests/process_stdin.goose)
 bash -c 'exec 0<&-; "$1" --exact process_stdin::test_true' _ "$bin" >log
@@ -104,7 +104,7 @@ import testing;
 fn test_exit(t: Test&) { exit(0); }
 fn test_assert(t: Test&) { assert(false); }
 fn test_spin(t: Test&) { while clock_ns() > 0 {} }
-fn test_ok(t: Test&) { t.is_true(true); }
+fn test_ok(t: Test&) { t.check(true); }
 GOOSE
 rc=0
 "$runner" fault --verbose --isolation process --jobs 2 --timeout 1 --json results --junit report >log || rc=$?

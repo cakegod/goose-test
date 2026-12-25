@@ -1,10 +1,10 @@
 import .control;
-fn generated<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if t.has_generator || t.seen > 0 { t.gt_fail_raw("use one generated property per test function", file, line); }
+fn generated<Body>(t, n: i64, site: Site = Site { src_file(), src_line() }) {
+    if t.has_generator || t.seen > 0 { t.gt_fail_raw("use one generated property per test function", site.file, site.line); }
     t.has_generator = true;
-    if t.row_filter.len > 0 { t.gt_fail_raw("use --case for generated properties", file, line); }
-    if n <= 0 { t.fail("empty parameter range", file, line); }
-    if t.iteration >= 0 { t.fail("nested case ranges are ambiguous", file, line); }
+    if t.row_filter.len > 0 { t.gt_fail_raw("use --case for generated properties", site.file, site.line); }
+    if n <= 0 { t.check(false, "empty parameter range", site); }
+    if t.iteration >= 0 { t.check(false, "nested case ranges are ambiguous", site); }
     if t.selected >= 0 {
         if t.selected >= n { return; }
         if t.retry_rows && !t.retries.remove(generated_label(t.seed, t.selected)) { return; }
@@ -12,7 +12,7 @@ fn generated<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) 
         let before = t.assertions;
         if t.timed { t.case_start = clock_ns(); }
         t.in_generated = true;
-        Body(t.selected);
+        var state = property_rng(t.seed, t.selected); Body(t.selected, state);
         require_iteration_assertion(t, before);
         t.in_generated = false;
         t.iteration = -1;
@@ -29,7 +29,7 @@ fn generated<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) 
             let before = t.assertions;
             if t.timed { t.case_start = clock_ns(); }
             t.in_generated = true;
-            Body(retry.index);
+            var state = property_rng(t.seed, retry.index); Body(retry.index, state);
             require_iteration_assertion(t, before);
             t.in_generated = false;
             t.iteration = -1;
@@ -43,7 +43,7 @@ fn generated<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) 
         t.iteration = i; t.checks++;
         let before = t.assertions;
         if t.timed { t.case_start = clock_ns(); }
-        Body(i);
+        var state = property_rng(t.seed, i); Body(i, state);
         require_iteration_assertion(t, before);
         t.iteration = -1;
     }
@@ -60,18 +60,11 @@ fn random_inclusive(r: rng&, low: i64, high: i64) -> i64 {
     if span == 0 { return rand_u64(r) as i64; }
     return ((low as u64) + rand_u64(r) % span) as i64;
 }
-fn property<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
-    t.generated(n, file, line) { i =>
-        var r = property_rng(t.seed, i);
-        Body(r);
-    };
-}
 // A deterministic two-variable property. Failures report both values via
 // context and retain the seed/case label for --failed replay.
-fn property_int_pair<Body>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if a_low > a_high || b_low > b_high { t.gt_fail_raw("expected valid property ranges", file, line); }
-    t.generated(n, file, line) { i =>
-        let r = property_rng(t.seed, i);
+fn property_int_pair<Body>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i64, site: Site = Site { src_file(), src_line() }) {
+    if a_low > a_high || b_low > b_high { t.gt_fail_raw("expected valid property ranges", site.file, site.line); }
+    t.generated(n, site) { _, r =>
         let a = random_inclusive(r, a_low, a_high);
         let b = random_inclusive(r, b_low, b_high);
         t.context("a", a) { t.context("b", b) { Body(a, b); }; };
@@ -79,10 +72,10 @@ fn property_int_pair<Body>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_hig
 }
 // Deterministic structured byte-string generator for parser/format tests.
 // Alphabet bytes are chosen uniformly; length is in 0..max_len.
-fn property_bytes<Body>(t, n: i64, alphabet: u8[:], max_len: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if alphabet.len == 0 { t.gt_fail_raw("expected nonempty alphabet", file, line); }
-    if max_len < 0 { t.gt_fail_raw("expected nonnegative max length", file, line); }
-    t.property(n, file, line) { r =>
+fn property_bytes<Body>(t, n: i64, alphabet: u8[:], max_len: i64, site: Site = Site { src_file(), src_line() }) {
+    if alphabet.len == 0 { t.gt_fail_raw("expected nonempty alphabet", site.file, site.line); }
+    if max_len < 0 { t.gt_fail_raw("expected nonnegative max length", site.file, site.line); }
+    t.generated(n, site) { _, r =>
         let length = (rand_u64(r) % ((max_len as u64) + 1)) as i64;
         var out: u8[>..] = [];
         for i in length {

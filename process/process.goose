@@ -98,7 +98,7 @@ struct ProcessOptions {
     environment:       const (const u8[:])[:] = [],
     clear_environment: bool                   = false,
 }
-fn run(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
+fn gt_capture(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
     let t .= gt_test(owner);
     let root = gt_root(owner);
     if root.len > 0 && opts.cwd.len > 0 { t.gt_fail_raw("sandbox already sets cwd", file, line); }
@@ -108,7 +108,7 @@ fn run(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOption
 fn gt_checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64, reason: u8[:], file: u8[:], line: i64, check: u8[:] = "setup") -> u8[>..], u8[>..] {
     let t .= gt_test(owner);
     if expected < 0 || expected > 255 { t.gt_fail_raw("expected exit code in 0..255", file, line); }
-    let status, out, err = owner.run(argv, opts, file, line);
+    let status, out, err = owner.gt_capture(argv, opts, file, line);
     if status >= 0 && status == expected { return out, err; }
     let context = gt_failure_context(owner, argv, opts, out, err);
     let suffix = if reason.len > 0 { str(" [", reason, "]") } else { str("") };
@@ -118,50 +118,57 @@ fn gt_checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions,
     if status != expected { t.gt_fail_raw(str("expected exit ", expected, ", got ", status, suffix, context), file, line, check, str(status), str(expected)); }
     return out, err;
 }
-fn expect(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 0, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..], u8[>..] {
-    gt_record(gt_test(owner));
-    return owner.gt_checked_process(argv, opts, expected, reason, file, line, "expect");
-}
-fn reject(owner, argv: const (const u8[:])[:], hint: u8[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 1, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
+enum Exit { Code { value: i64 }, Reject { hint: const u8[:], code: i64 = 1 }, Raw }
+fn command(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, exit: Exit = Exit.Code { 0 }, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) -> i64, u8[>..], u8[>..] {
     let t .= gt_test(owner);
-    gt_record(t);
-    if expected < 1 || expected > 255 || hint.len == 0 { t.gt_fail_raw("expected nonzero status and diagnostic", file, line); }
-    let out, err = owner.gt_checked_process(argv, opts, expected, reason, file, line, "reject");
-    if out.len > 0 { t.gt_fail_raw(str("expected empty value, got ", show(out[..]), note(reason)), file, line, "reject", show(out[..]), "empty"); }
-    if find(err, hint) < 0 { t.gt_fail_raw(str("expected to contain ", show(hint), " in ", show(err[..]), note(reason)), file, line, "reject", show(err[..]), show(hint)); }
+    match exit {
+        Raw => { return owner.gt_capture(argv, opts, site.file, site.line); },
+        Code code => {
+            gt_record(t);
+            let out, err = owner.gt_checked_process(argv, opts, code.value, reason, site.file, site.line, "command");
+            return code.value, out, err;
+        },
+        Reject rejection => {
+            gt_record(t);
+            if rejection.code < 1 || rejection.code > 255 || rejection.hint.len == 0 { t.gt_fail_raw("expected nonzero status and diagnostic", site.file, site.line); }
+            let out, err = owner.gt_checked_process(argv, opts, rejection.code, reason, site.file, site.line, "command");
+            if out.len > 0 { t.gt_fail_raw(str("expected empty value, got ", show(out[..]), note(reason)), site.file, site.line, "command", show(out[..]), "empty"); }
+            if find(err, rejection.hint) < 0 { t.gt_fail_raw(str("expected to contain ", show(rejection.hint), " in ", show(err[..]), note(reason)), site.file, site.line, "command", show(err[..]), show(rejection.hint)); }
+            return rejection.code, out, err;
+        },
+    }
 }
 // Scope a directory to one block without holding an owning reference in Test.
-fn in_sandbox<Body>(t, file: u8[:] = src_file(), line: i64 = src_line()) {
-    let root = t.sandbox(file, line);
+fn in_sandbox<Body>(t, site: Site = Site { src_file(), src_line() }) {
+    let root = t.temp_dir("", Scratch.Fresh, site);
     var dir = Sandbox { t, root };
     t.callbacks++;
     let message = execute(t, false) { Body(dir); };
     t.callbacks--;
     if message.len > 0 || t.row_done { return message from execute; }
 }
-fn preserve<Body>(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
+fn preserve<Body>(t, path: u8[:], site: Site = Site { src_file(), src_line() }) {
     var before: u8[>..] = [];
-    if !read_file(path, before) { t.fail(str("cannot read file: ", path), file, line); }
+    if !read_file(path, before) { t.check(false, str("cannot read file: ", path), site); }
     // Catch a non-local done_row in a nested execute boundary so the file
     // comparison still runs, then propagate the early exit to the caller.
     t.callbacks++;
     let message = execute(t, false) { Body(); };
     t.callbacks--;
     if message.len > 0 { return message from execute; }
-    gt_file_bytes(t, path, before, "", file, line, "preserve");
+    gt_file_bytes(t, path, before, "", site.file, site.line, "preserve");
     if t.row_done { return "" from execute; }
 }
-fn gt_link(owner, source: u8[:], dest: u8[:], symbolic: bool, file: u8[:], line: i64) -> u8[>..] {
+enum Link { Hard, Symbolic }
+fn link(owner, source: u8[:], dest: u8[:], kind: Link, site: Site = Site { src_file(), src_line() }) -> u8[>..] {
     let root = gt_root(owner);
     if root.len > 0 {
         let paths: (const u8[:])[2] = [source, dest];
         for path in paths {
-            if path.len == 0 || path == "." || path == ".." || find(path, "/") >= 0 { gt_test(owner).gt_fail_raw("links require sibling names", file, line); }
+            if path.len == 0 || path == "." || path == ".." || find(path, "/") >= 0 { gt_test(owner).gt_fail_raw("links require sibling names", site.file, site.line); }
         }
     }
-    let _, _ = owner.gt_checked_process(["/bin/ln", if symbolic { "-sT" } else { "-T" }, "--", source, dest], ProcessOptions {}, 0, "", file, line);
+    let _, _ = owner.gt_checked_process(["/bin/ln", if kind == Link.Symbolic { "-sT" } else { "-T" }, "--", source, dest], ProcessOptions {}, 0, "", site.file, site.line);
     if root.len > 0 { return str(root, "/", dest); }
     return str(dest);
 }
-fn hardlink(owner, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] { return gt_link(owner, source, dest, false, file, line); }
-fn symlink(owner, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] { return gt_link(owner, source, dest, true, file, line); }

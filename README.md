@@ -16,11 +16,11 @@ wrapper that supports `compiler-path`. Run the launcher from your project root.
 ## Quick start
 
 Run `goose-test --api` for a runnable test and the topic list. The core
-is `equal`, `is_true`, `is_false`, `each` and `fail`. Ask for the signatures
+is `check`, `equal`, `compare` and `each`. Ask for the signatures
 you need with `--api files` or `--api json_equal`. Use `--api example` for a
 runnable CLI suite and `--api all` for the full index.
 
-API 3 loads specialist methods automatically during discovery. Keep
+API 4 loads specialist methods automatically during discovery. Keep
 `import testing;` and add `import process;` for process operations.
 For direct Goose builds outside the runner, import the relevant modules
 explicitly, for example `import testing.text;` after declaring the testing
@@ -52,19 +52,19 @@ Use a Goose identifier as the file name. Top-level `test_*` functions run
 automatically; no `main` is needed.
 
 - `t.equal(actual, expected, "reason")` and the other assertions are listed in
-  [API.md](API.md). Use `t.is_true(ok)` and `t.is_false(ok)` for booleans.
+  [API.md](API.md). Use `t.check(ok)` and `t.check(!ok)` for booleans.
   Specialized equality checks end in `_equal`, for example `t.json_equal(out, expected)`.
 - Assertions need `Test&`. A helper that checks values must take a generic test
-  type: `fn helper<T>(t: T&) { t.is_true(true); }`.
-- `t.each`, `t.cases` and `t.named` make rows. Filter one row with
+  type: `fn helper<T>(t: T&) { t.check(true); }`.
+- `t.each(values)`, `t.each(n)` and `t.named(label)` make rows. Filter one row with
   `--filter 'suite::function[id]'` for an encoded ID or `--filter 'suite::function[=display label]'` for a display label. `goose-test list SUITE --rows` prints
   row IDs.
-- `t.skip("reason")` skips a case, `t.pending("reason")` marks a pending one,
+- `t.omit(Omit.Skip, "reason")` skips a case, `t.omit(Omit.Pending, "reason")` marks a pending one,
   and `t.xfail("reason") { ... };` marks a known failure. Pending is not passed.
-- `import process;` adds `t.run`, `t.expect` and `t.reject` for child processes.
+- `import process;` adds `t.command` (exit zero by default) for child processes.
   Suites named `process.goose` or `testing.goose` and sibling files with those
   names work with short imports.
-- `t.fixture`, `t.temp_dir` and `t.sandbox` provide test directories.
+- `t.fixture` and `t.temp_dir` provide test directories.
 - `t.raw_args()` returns the suite arguments after `--`.
 
 Every test receives `t: Test&`. Use framework assertions so strict mode can count each check.

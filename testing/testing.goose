@@ -8,6 +8,7 @@ extern fn gt_fixture(root: const u8[:], relative: const u8[:], data: const u8[:]
 extern fn gt_same_file(left: const u8[:], right: const u8[:]) -> i32;
 extern fn gt_entries(path: const u8[:], out: u8[:], sizes: i64[:]) -> i32;
 
+struct Site { file: const u8[:], line: i64 }
 enum RowId { Named { id: u8[], label: u8[] }, Number { value: i64 } }
 enum Outcome { Pass, Skip { message: u8[] }, Fail { message: u8[] }, Pending { message: u8[] } }
 struct Evidence { row: i64, file: u8[], line: i64, check: u8[], actual: u8[], expected: u8[], path: u8[], offset: i64 }
@@ -65,11 +66,11 @@ fn execute<Body>(t: Test&, finalize: bool = true) -> u8[>..] {
             if t.checks > 0 { t.checks--; }
             let current = t.current_label[t.current_start..];
             if current.len > 0 {
-                return str("incomplete callback: bare return escaped row '", current, "'; use t.done_row() or t.skip()");
+                return str("incomplete callback: bare return escaped row '", current, "'; use t.done_row() or t.omit(Omit.Skip, reason)");
             }
-            return str("incomplete case ", t.iteration, ": bare return escaped callback; use t.done_row() or t.skip()");
+            return str("incomplete case ", t.iteration, ": bare return escaped callback; use t.done_row() or t.omit(Omit.Skip, reason)");
         }
-        return "incomplete callback: bare return escaped callback; use t.done_row() or t.skip()";
+        return "incomplete callback: bare return escaped callback; use t.done_row() or t.omit(Omit.Skip, reason)";
     }
     if t.iteration < 0 && t.selected < 0 && t.row_filter.len == 0 && t.retry.len == 0 && !t.failed && !t.pending_outcome {
         if t.expected_cases >= 0 && t.checks != t.expected_cases { return str("expected ", t.expected_cases, " cases, got ", t.checks); }
@@ -150,11 +151,12 @@ fn gt_fail_raw(t, reason: u8[:], source: u8[:] = src_file(), line: i64 = src_lin
     }
     return str(file, ":", line, ": failure: ", reason, failure_source(file, line)) from execute;
 }
-// Explicit failure is one assertion. Framework assertions use gt_fail_raw after
-// incrementing the counter once, so a failed assertion is still counted once.
-fn fail(t, reason: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
+fn check(t, ok: bool, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
     gt_record(t);
-    gt_fail_raw(t, reason, file, line, "fail");
+    if !ok {
+        let message = if reason.len > 0 { reason } else { "expected true, got false" };
+        gt_fail_raw(t, message, site.file, site.line, "check", "false", "true");
+    }
 }
 fn gt_apply_policy(t: Test&, message: u8[>..]&) {
     if !t.strict || t.allow_skipped { return; }
@@ -162,20 +164,24 @@ fn gt_apply_policy(t: Test&, message: u8[>..]&) {
     if t.pending_outcome { message.append(" (unexpected pending)"); t.pending_outcome = false; }
 }
 fn gt_record(t: Test&) { t.assertions++; }
-fn equal(t, actual, expected, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { gt_record(t);
+fn equal(t, actual, expected, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) { gt_record(t);
     if actual != expected {
         let a = str(actual); let b = str(expected);
-        if (a.len > 156 || b.len > 156) && a != b { gt_compare_bytes(t, a, b, "value", file, line, reason, "equal"); return; }
+        if (a.len > 156 || b.len > 156) && a != b { gt_compare_bytes(t, a, b, "value", site.file, site.line, reason, "equal"); return; }
         let got = gt_preview(a); let want = gt_preview(b);
-        gt_fail_raw(t, str("expected ", want, ", got ", got, note(reason)), file, line, "equal", got, want);
+        gt_fail_raw(t, str("expected ", want, ", got ", got, note(reason)), site.file, site.line, "equal", got, want);
     }
 }
-fn is_true(t, actual: bool, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { gt_record(t);
-    if !actual { gt_fail_raw(t, str("expected true, got false", note(reason)), file, line, "is_true", "false", "true"); }
-}
-fn is_false(t, actual: bool, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
+// Evaluate both operands once. Only render evidence when the predicate fails.
+fn compare<Predicate>(t, actual, expected, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
+    t.callbacks++;
+    let ok = Predicate(actual, expected);
+    t.callbacks--;
     gt_record(t);
-    if actual { gt_fail_raw(t, str("expected false, got true", note(reason)), file, line, "is_false", "true", "false"); }
+    if !ok {
+        let got = show(actual); let want = show(expected);
+        gt_fail_raw(t, str("comparison failed: actual ", got, ", expected ", want, note(reason)), site.file, site.line, "compare", got, want);
+    }
 }
 fn hex_window(bytes: u8[:], offset: i64) -> u8[>..] {
     let digits = "0123456789abcdef";
@@ -273,7 +279,7 @@ fn gt_unique_label(t, label: u8[:], explicit: bool = false) -> u8[>..], u8[>..] 
     return base, "";
 }
 fn gt_run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if t.iteration >= 0 { t.fail("nested case ranges are ambiguous", file, line); }
+    if t.iteration >= 0 { t.check(false, "nested case ranges are ambiguous", Site { file, line }); }
     if t.has_generator { t.gt_fail_raw("use separate test functions for rows and generated properties", file, line); }
     let i = t.seen; t.seen++;
     var allowed = t.selected < 0 || t.selected == i;
@@ -321,24 +327,20 @@ fn gt_run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file
     if message.len > 0 && !t.skipped && !t.pending_outcome { t.failed = true; }
     t.skipped = false; t.pending_outcome = false; t.iteration = -1; t.current_start = t.current_label.len;
 }
-fn each<Body>(t, values, prefix: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
-    t.gt_cases(values.len, prefix, file, line) { i => Body(values[i]); };
-}
-fn gt_cases<Body>(t, n: i64, prefix: u8[:], file: u8[:], line: i64) {
-    if n <= 0 { t.fail("empty parameter range", file, line); }
-    if prefix.len == 0 {
-        for offset in n {
+fn each<Body>(t, values, prefix: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
+    var offset = 0;
+    for value in values {
+        if prefix.len == 0 {
             let i = t.seen;
-            t.gt_run_row("", "", i, true, file, line) { Body(offset); };
-            if t.fail_fast && t.failed { break; }
+            t.gt_run_row("", "", i, true, site.file, site.line) { Body(value); };
+        } else {
+            let label = str(prefix, offset);
+            let id, error = t.gt_unique_label(label, false);
+            if error.len > 0 { t.check(false, error, site); return; }
+            t.gt_run_row(id, label, -1, false, site.file, site.line) { Body(value); };
         }
-        return;
-    }
-    for offset in n {
-        let label = str(prefix, offset);
-        let id, error = t.gt_unique_label(label, false);
-        if error.len > 0 { t.fail(error, file, line); return; }
-        t.gt_run_row(id, label, -1, false, file, line) { Body(offset); };
+        offset++;
         if t.fail_fast && t.failed { break; }
     }
+    if offset == 0 { t.check(false, "empty parameter range", site); }
 }

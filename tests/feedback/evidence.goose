@@ -18,7 +18,7 @@ fn test_output(t: Test&) {
     var prefix: u8[>..] = [];
     prefix.resize(32768, 65);
     t.named("late difference") {
-        let out, _ = t.expect(["/bin/cat"], ProcessOptions { input: str(prefix, "1") });
+        let _, out, _ = t.command(["/bin/cat"], ProcessOptions { input: str(prefix, "1") });
         t.equal(out, str(prefix, "2"));
     };
 }
