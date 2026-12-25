@@ -30,9 +30,7 @@ fn xml(out:u8[>..]&, text:u8[:]) {
         else if c>=32 || c=='\n' || c=='\t' || c=='\r' {out.push(c);}
     }
 }
-fn report(label:u8[:],bad:bool,skipped:bool,pending:bool,ns:i64,msg:u8[:],iterations:i64,jsonl:u8[>..]&,junit:u8[>..]&,want_json:bool,want_xml:bool) {
-    var backend:u8[>..]=[];
-    if !env("GT_LABEL",backend) {backend.clear();}
+fn report(backend:u8[:],label:u8[:],bad:bool,skipped:bool,pending:bool,ns:i64,msg:u8[:],iterations:i64,jsonl:u8[>..]&,junit:u8[>..]&,want_json:bool,want_xml:bool) {
     if want_json {
         jsonl.append("{\"name\":");json::format_string(jsonl,label);
         jsonl.append(",\"label\":");json::format_string(jsonl,backend);

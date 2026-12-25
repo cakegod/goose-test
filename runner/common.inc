@@ -100,7 +100,7 @@ fn start_suite(){
     var suite_name:u8[>..]=[];
     if !env("GOOSE_TEST_SUITE",suite_name) {suite_name.clear();}
     var suite_xml:u8[>..]=[];
-    xml(suite_xml,suite_name);
+    if a[7].len>0 {xml(suite_xml,suite_name);}
     let rows_mode=a[1]=="list" && enabled("--rows");
     var ids:i64[>..]=[];
     let bracket=find(a[2],"["); let case_filter=a[2].len-1;
@@ -130,26 +130,25 @@ fn start_suite(){
         }
         sort(pending) {x,y=> durations[x]>durations[y] || (durations[x]==durations[y] && x<y)};
     }
-    let opts=Options {enabled("--timings") || enabled("--verbose") || a[6].len>0 || a[7].len>0,retry_mode,number(a[3]),number(a[4]),enabled("--fail-fast"),!enabled("--permissive"),enabled("--allow-skipped"),if bracket<0 {str("")} else {str(a[2][bracket+1..case_filter])},copy(prior)};
+    let want_json=a[6].len>0 && !enabled("--summary-only");
+    let opts=Options {enabled("--timings") || enabled("--verbose") || want_json || a[7].len>0,retry_mode,number(a[3]),number(a[4]),enabled("--fail-fast"),!enabled("--permissive"),enabled("--allow-skipped"),if bracket<0 {str("")} else {str(a[2][bracket+1..case_filter])},copy(prior)};
     schedule(pending,opts,jobs,results);
+    var order:Result&?[total_tests]=[null;total_tests];
+    for result in results {order[result.id] .= result;}
     if rows_mode {
         var listed=0;
         var listed_out:u8[>..]=[];
         let row_selected = opts.selected >= 0 || opts.label.len > 0;
         for id in ids {
-            var found=false;
-            for result in results {if result.id==id {found=true; break;}}
-            if !found {continue;}
-            for result in results {
-                if result.id!=id {continue;}
-                if result.rows.len==0 {
-                    if row_selected && result.message.len>0 {continue;}
-                    format(listed_out,key(id),"\n"); listed++;
-                    continue;
-                }
-                if result.message.len>0 {format(listed_out,key(id),"\n"); listed++;}
-                for row in result.rows {format(listed_out,key(id),"[",row_id(row),"]\n"); listed++;}
+            let result=order[id];
+            if !result {continue;}
+            if result.rows.len==0 {
+                if row_selected && result.message.len>0 {continue;}
+                format(listed_out,key(id),"\n"); listed++;
+                continue;
             }
+            if result.message.len>0 {format(listed_out,key(id),"\n"); listed++;}
+            for row in result.rows {format(listed_out,key(id),"[",row_id(row),"]\n"); listed++;}
         }
         if listed==0 {abort("no rows matched");}
         if !write_file(str(a[8],".rows"), listed_out) {abort(str(a[8],".rows"));}
@@ -161,16 +160,15 @@ fn start_suite(){
         for ns,i in durations {format(times,i," ",ns,"\n");}
         if !write_file_atomic(path,times) {abort("duration history");}
     }
-    var order:Result&?[total_tests]=[null;total_tests];
-    for result in results {order[result.id] .= result;}
     var failed=0;var skipped=0;var passed=0;var pending_count=0;var cases_count=0;var assertion_count=0;var approval_count=0;
     var jsonl:u8[>..]=[];var junit:u8[>..]=[];var failures:u8[>..]=[];var approval_paths:u8[>..]=[];
     let approval_id,approval_error=publish_snapshots(ids,order,label,tag,approval_count,approval_paths);
     var count=0;
     let timing=enabled("--timings") || enabled("--verbose");let quiet=!enabled("--verbose");
+    let backend=label[..];
     fn emit(label:u8[:],bad:bool,skip_row:bool,pending_row:bool,ns:i64,msg:u8[:],iterations:i64,mark_done:bool,unmatched:bool=false){
         count++;
-        report(label,bad,skip_row,pending_row,ns,msg,iterations,jsonl,junit,a[6].len>0,a[7].len>0);
+        if want_json || a[7].len>0 {report(backend,label,bad,skip_row,pending_row,ns,msg,iterations,jsonl,junit,want_json,a[7].len>0);}
         if bad && !unmatched {format(failures,"fail ",label,"\n");}
         else if !skip_row && !pending_row && mark_done {format(failures,"done ",label,"\n");}
         if timing {print(tag,label,": ",ns," ns");}
@@ -214,7 +212,7 @@ fn start_suite(){
         jsonl.append(summary_line);
         if !write_file(a[6],jsonl) {abort(a[6]);}
     }
-    var label_xml:u8[>..]=[]; xml(label_xml,label);
+    var label_xml:u8[>..]=[]; if a[7].len>0 {xml(label_xml,label);}
     if a[7].len>0 && !write_file(a[7],str("<testsuite tests=\"",count,"\" failures=\"",failed,"\" skipped=\"",skipped+pending_count,"\" pending=\"",pending_count,"\" approved=\"",approval_count,"\" functions=\"",function_count,"\" iterations=\"",cases_count,"\" assertions=\"",assertion_count,"\" suite=\"",suite_xml,"\" label=\"",label_xml,"\">\n",junit,"</testsuite>\n")) {abort(a[7]);}
     if approval_paths.len>0 {
         var log:u8[>..]=[];

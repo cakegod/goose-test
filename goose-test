@@ -178,6 +178,7 @@ if [[ $action == verify-many || $action == project ]]; then
       files=("${kept[@]}")
       if (( ${#files[@]} == 0 )); then echo 'No matching tests' >&2; exit 2; fi
     fi
+    if [[ -z ${scanner:-} ]]; then scanner_path; fi
     mkdir -p .cache/goose
     tmp=$(mktemp -d .cache/goose/aggregate.XXXXXXXX)
     trap 'rm -rf -- "$tmp"' EXIT
@@ -195,7 +196,9 @@ if [[ $action == verify-many || $action == project ]]; then
     run_suite() {
       local index=$1 f=${files[$1]} backend modeopt rc
       local module group attempt
-      local -a task=()
+      local -a task=() reports=()
+      export GT_PARENT_SCANNER="$scanner"
+      if [[ -z $agg_json ]]; then export GT_SUMMARY_ONLY=1; fi
       if [[ $isolation == process ]]; then
         export GT_NATIVE_ARTIFACT=${artifacts[$f]}
         task=(--filter "${targets[$index]}" --jobs 1)
@@ -209,9 +212,11 @@ if [[ $action == verify-many || $action == project ]]; then
       fi
       for backend in "${backends[@]}"; do
         for ((attempt=0; attempt<=10#$retries; attempt++)); do
+          reports=(--json "$tmp/$index.$backend.jsonl")
+          if [[ -n $agg_junit ]]; then reports+=(--junit "$tmp/$index.$backend.xml"); fi
           rm -f "$tmp/$index.$backend.jsonl" "$tmp/$index.$backend.xml"
           rc=0; modeopt=--$backend
-          GOOSE_TEST_LABEL_OVERRIDE=$backend "$0" run "$f" "$modeopt" "${opts[@]}" "${task[@]}" --json "$tmp/$index.$backend.jsonl" --junit "$tmp/$index.$backend.xml" >"$tmp/$index.$backend.log" 2>&1 || rc=$?
+          GOOSE_TEST_LABEL_OVERRIDE=$backend "$0" run "$f" "$modeopt" "${opts[@]}" "${task[@]}" "${reports[@]}" >"$tmp/$index.$backend.log" 2>&1 || rc=$?
           (( rc == 1 || rc == 124 || rc == 137 )) || break
           if (( attempt < 10#$retries )); then echo "Retry $f ($backend) after exit $rc" >&2; fi
         done
@@ -260,11 +265,9 @@ if [[ $action == verify-many || $action == project ]]; then
           fi
           printf '[%s] FAIL %s: suite failed before running (exit %s)\n' "$backend" "$f" "$rc"
           printf '[%s] 0 passed, 1 failed, 0 skipped; 0 iterations; functions=0, assertions=0, pending=0, approved=0, seed=%s\n' "$backend" "$seed_value"
-          {
-            printf '{"name":"suite error","label":"%s","status":"fail","iterations":0,"ns":0,"message":"suite failed before running (exit %s)"}\n' "$backend" "$rc"
-            printf '{"type":"summary","label":"%s","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":0,"iterations":0,"assertions":0,"seed":%s}\n' "$backend" "$f" "$seed_value"
-          } >"$tmp/$index.$suffix.jsonl"
-          printf '<testsuite tests="1" failures="1" skipped="0" pending="0" approved="0" functions="0" iterations="0" assertions="0" suite="%s" label="%s">\n<testcase name="suite error" classname="%s"><failure>suite failed before running (exit %s)</failure></testcase>\n</testsuite>\n' "$f" "$backend" "$backend" "$rc" >"$tmp/$index.$suffix.xml"
+          xml_part=
+          if [[ -n $agg_junit ]]; then xml_part="$tmp/$index.$suffix.xml"; fi
+          write_failure_report "$backend" "$f" "$seed_value" "$tmp/$index.$suffix.jsonl" "$xml_part" "$rc" "suite failed before running (exit $rc)"
         fi
         merge_rc "$rc"
       done
@@ -293,8 +296,9 @@ if [[ $action == verify-many || $action == project ]]; then
       for backend in "${backends[@]}"; do
         sf="$tmp/$i.$backend.jsonl"
         [[ -f $sf ]] || continue
-        while IFS= read -r line; do
-          [[ $line == *'"type":"summary"'* ]] || continue
+        # A suite report always ends with its summary.
+        line=$(tail -n1 "$sf")
+        if [[ $line == '{"type":"summary"'* ]]; then
           for key in passed failed skipped pending approved functions iterations assertions; do
             if [[ $line =~ \"$key\":([0-9]+) ]]; then
               value=${BASH_REMATCH[1]}
@@ -310,7 +314,7 @@ if [[ $action == verify-many || $action == project ]]; then
               esac
             fi
           done
-        done <"$sf"
+        fi
       done
     done
     if [[ $status == 4 && $passed -gt 0 ]]; then status=0; fi
@@ -414,7 +418,10 @@ else
     unset GOOSE_TEST_APPROVE_DIR GOOSE_TEST_APPROVE_LOG
 fi
 if ((keep)); then export GOOSE_TEST_KEEP=1 GOOSE_TEST_SCRATCH="$PWD/$scratch"; else unset GOOSE_TEST_KEEP GOOSE_TEST_SCRATCH || true; fi
-if [[ -z ${GT_NATIVE_ARTIFACT:-} ]]; then scanner_path; fi
+if [[ -n ${GT_PARENT_SCANNER:-} && -x $GT_PARENT_SCANNER ]]; then
+    scanner=$GT_PARENT_SCANNER
+elif [[ -z ${GT_NATIVE_ARTIFACT:-} ]]; then scanner_path; fi
+unset GT_PARENT_SCANNER
 run_completed=0
 prepare_wrap() {
     local wrap="$GT_BUILD/wrap"
@@ -468,6 +475,7 @@ run() {
     local run_flags=$flags
     if [[ $action == verify || -n ${GOOSE_TEST_LABEL_OVERRIDE:-} ]]; then run_flags+=" --tagged "; fi
     if [[ -n ${GOOSE_TEST_LABEL_OVERRIDE:-} ]]; then run_flags+=" --aggregate "; fi
+    if [[ -n ${GT_SUMMARY_ONLY:-} ]]; then run_flags+=" --summary-only "; fi
     if ((approve)); then rm -f "$scratch/approvals.log"; fi
     export GOOSE_TEST_TMP="$PWD/$scratch/$backend"
     mkdir "$GOOSE_TEST_TMP" || return $?
@@ -516,11 +524,6 @@ run() {
             fi
             exec 8>&-; return 0
         elif [[ $backend == serial ]]; then
-            if ! "$compiler" check "$GT_BUILD/main.goose" --offline >"$scratch/compile.log" 2>&1; then
-                cat "$scratch/compile.log" >&2
-                echo "Compile check failed: $source_file (debug)" >&2
-                exec 8>&-; emit_early_report 3 "suite failed before running (exit 3)"; return 3
-            fi
             cmd=("$compiler" run "$GT_BUILD/main.goose" --offline --debug --)
         else
             if ! "$compiler" build "${cc[@]}" "$GT_BUILD/main.goose" --offline -o "$scratch/tests" >"$scratch/compile.log" 2>&1; then
@@ -547,6 +550,14 @@ run() {
         timeout -k 2 "$deadline" "${cmd[@]}" "${args[@]}" 8>&- >"$scratch/list.out" || rc=$?
     else
         timeout -k 2 "$deadline" "${cmd[@]}" "${args[@]}" 8>&- || rc=$?
+    fi
+    # Debug execution already compiles the suite. Classify failures that
+    # did not reach the runner while the same build directory is locked.
+    if [[ $backend == serial && ! -s $record ]] && (( rc != 0 && rc != 124 && rc != 137 )); then
+        if ! "$compiler" check "$GT_BUILD/main.goose" --offline >"$scratch/compile.log" 2>&1; then
+            echo "Compile check failed: $source_file (debug)" >&2
+            exec 8>&-; emit_early_report 3 "suite failed before running (exit 3)"; return 3
+        fi
     fi
     exec 8>&-
     if (( rc == 124 || rc == 137 )); then

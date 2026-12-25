@@ -3,7 +3,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 cd "$here"
-GOOSE_BIN=${GOOSE_BIN:-"$("$here/../../goose" compiler-path)"}
+GOOSE_BIN=${GOOSE_BIN:-"$("$here/tools/goose" compiler-path)"}
 export GOOSE_BIN
 now() { date +%s%3N; }
 measure() {

@@ -1,5 +1,6 @@
 import std;
 import os;
+import dictionary;
 // Consume a lexical token. Never inspect comment or literal contents for declarations.
 fn token(src: u8[:], pos: i64&) -> const u8[:] {
     while pos < src.len {
@@ -49,7 +50,7 @@ fn main() {
             if module == "std" || module == "os" || module == "json" || module == "goose_test_runner" {
                 abort(str("suite module name conflicts with framework package: ", module));
             }
-            var found: (const u8[:])[>..] = [];
+            var found = dictionary<const u8[:], bool> {};
             var depth = 0; var cursor = 0;
             while cursor < contents.len {
                 let word = token(contents, cursor);
@@ -58,8 +59,8 @@ fn main() {
                 else if depth == 0 && word == "fn" {
                     let f = token(contents, cursor);
                     if starts_with(f, "test_") {
-                        for previous in found { if previous == f { abort(str("duplicate test: ", f)); } }
-                        found.push(f);
+                        if found.get(f) { abort(str("duplicate test: ", f)); }
+                        found.insert(f, true);
                         print(path, " ", module, "::", f);
                     }
                 }
@@ -78,7 +79,7 @@ fn main() {
     var paths:    (const u8[:])[>..] = [];
     var local_testing = false; var short_process = false;
     var need_wrap = false;
-    var found: (const u8[:])[>..] = [];
+    var found = dictionary<const u8[:], bool> {};
     var names = str("fn name(id:i64)->const u8[:] {\n");
     var calls = str("fn invoke(id:i64,t:Test&) {\n");
     var i = 0; var depth = 0; var n = 0; var line = 1; var offset = 0;
@@ -151,8 +152,8 @@ fn main() {
                 }
                 continue;
             }
-            for previous in found { if previous == f { abort(str("duplicate test: ", f)); } }
-            found.push(f);
+            if found.get(f) { abort(str("duplicate test: ", f)); }
+            found.insert(f, true);
             for c in src[offset..i] { if c == '\n' { line++; } } offset = i;
             format(names, "if id==", n, " {return \"", a[2], "::", f, " (", a[1], ":", line, ")\";}\n");
             format(calls, "if id==", n, " {", f, "(t);return;}\n"); n++;
