@@ -291,6 +291,24 @@ done
 if ! diff -u "$out/shrink1.log" "$out/shrink2.log" >"$out/shrink.diff"; then fail 'M15: seed/case output is not deterministic'; fi
 must_grep shrink1 '--seed 1 --case 0: counterexample 13, shrunk to 1'
 
+# Helper validation errors report the calling suite line, not framework internals.
+run_status L1_locations 1 ./goose-test run tests/feedback/locations.goose --native --quiet
+must_grep L1_locations 'locations.goose:5: failure: empty parameter range'
+must_grep L1_locations 'locations.goose:8: failure: expected nonempty alphabet'
+must_grep L1_locations 'locations.goose:11: failure: empty parameter range'
+must_grep L1_locations 'locations.goose:14: failure: empty parameter range'
+must_grep L1_locations 'locations.goose:17: failure: invalid case label: empty id'
+must_grep L1_locations 'locations.goose:20: failure: invalid assertion expectation'
+must_grep L1_locations 'locations.goose:23: failure: done_row requires a named or numeric row'
+must_grep L1_locations 'locations.goose:26: failure: expected a relative fixture path'
+must_grep L1_locations 'locations.goose:29: failure: cannot start or capture /definitely/not/a/binary'
+must_grep L1_locations 'locations.goose:32: failure: expected empty value, got out'
+must_grep L1_locations 'locations.goose:36: failure: sandbox already sets cwd'
+must_grep L1_locations 'locations.goose:41: failure: duplicate case id: dup'
+must_grep L1_locations '1 passed, 12 failed, 0 skipped; 1 iterations; functions=12, assertions=9'
+must_not_grep L1_locations 'testing/testing.goose:'
+must_not_grep L1_locations 'process/process.goose:'
+
 # M16: docs paths and commands exist (full docs are also run manually).
 for doc in README.md API.md docs/plan.md; do
     if [[ ! -f $doc ]]; then fail "M16: missing doc $doc"; fi

@@ -157,12 +157,12 @@ fn context<Body>(t, key: u8[:], value) {
     if reason.len > 0 { return str(reason, "\n", key, " = ", value) from execute; }
 }
 // Approved early exit from a row callback. A bare `return` still fails.
-fn done_row(t) {
-    if t.iteration < 0 || t.in_generated { t.fail_raw("done_row requires a named or numeric row"); }
+fn done_row(t, file: u8[:] = src_file(), line: i64 = src_line()) {
+    if t.iteration < 0 || t.in_generated { t.fail_raw("done_row requires a named or numeric row", file, line); }
     t.row_done = true;
     return "" from execute;
 }
-fn row_return(t) { t.done_row(); }
+fn row_return(t, file: u8[:] = src_file(), line: i64 = src_line()) { t.done_row(file, line); }
 fn pending(t, reason: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
     if reason.len == 0 { t.fail_raw("missing pending reason", file, line); }
     t.pending_outcome = true;
@@ -184,12 +184,12 @@ fn xfail<Body>(t, reason: u8[:], file: u8[:] = src_file(), line: i64 = src_line(
     let end = if newline < 0 { message.len } else { newline };
     return str("pending: ", reason, " (", message[..end], ")", message[end..]) from execute;
 }
-fn expect_assertions(t, n: i64) {
-    if n < 0 || t.expected_assertions >= 0 || t.iteration >= 0 { t.fail_raw("invalid assertion expectation"); }
+fn expect_assertions(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
+    if n < 0 || t.expected_assertions >= 0 || t.iteration >= 0 { t.fail_raw("invalid assertion expectation", file, line); }
     t.expected_assertions = n;
 }
-fn expect_cases(t, n: i64) {
-    if n < 0 || t.expected_cases >= 0 || t.iteration >= 0 { t.fail_raw("invalid case expectation"); }
+fn expect_cases(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
+    if n < 0 || t.expected_cases >= 0 || t.iteration >= 0 { t.fail_raw("invalid case expectation", file, line); }
     t.expected_cases = n;
 }
 fn equal(t, actual, expected, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
@@ -454,21 +454,21 @@ fn temp_dir(t) -> u8[>..] {
     if !make_dir(name) { t.fail_raw(str("cannot create test directory: ", name)); }
     return name;
 }
-fn sandbox(t) -> u8[>..] {
+fn sandbox(t, file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     let path = str(t.temp_dir(), "/", t.sandbox_id);
     t.sandbox_id++;
-    if is_dir(path) || !make_dir(path) { t.fail_raw(str("cannot create fresh sandbox: ", path)); }
+    if is_dir(path) || !make_dir(path) { t.fail_raw(str("cannot create fresh sandbox: ", path), file, line); }
     return path;
 }
-fn check_fixture_path(t, relative: u8[:], label: u8[:]) {
-    if find(relative, "\0") >= 0 { t.fail_raw("NUL in fixture path"); }
+fn check_fixture_path(t, relative: u8[:], label: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
+    if find(relative, "\0") >= 0 { t.fail_raw("NUL in fixture path", file, line); }
     for component in split(relative, '/') {
-        if component.len == 0 || component == "." || component == ".." { t.fail_raw(str("expected a relative fixture path: ", relative, " (", label, ")")); }
+        if component.len == 0 || component == "." || component == ".." { t.fail_raw(str("expected a relative fixture path: ", relative, " (", label, ")"), file, line); }
     }
 }
-fn write_fixture(t, root: u8[:], relative: u8[:], data: u8[:]) {
-    t.check_fixture_path(relative, "write_fixture");
-    if find(root, "\0") >= 0 || gt_fixture(str(root, "\0"), str(relative, "\0"), data) != 0 { t.fail_raw(str("cannot write fixture: ", relative)); }
+fn write_fixture(t, root: u8[:], relative: u8[:], data: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
+    t.check_fixture_path(relative, "write_fixture", file, line);
+    if find(root, "\0") >= 0 || gt_fixture(str(root, "\0"), str(relative, "\0"), data) != 0 { t.fail_raw(str("cannot write fixture: ", relative), file, line); }
 }
 fn fixture(t, relative: u8[:], data: u8[:]) -> u8[>..] {
     return t.fixture(t.temp_dir(), relative, data);
@@ -486,63 +486,64 @@ fn binary(t, name: u8[:]) -> const u8[:] {
 fn fixture(t, root: u8[:], relative: u8[:], data: u8[:]) -> u8[>..] {
     t.write_fixture(root, relative, data); return str(root, "/", relative);
 }
-fn make_fixture_dir(t, root: u8[:], relative: u8[:]) -> u8[>..] {
-    t.check_fixture_path(relative, "make_fixture_dir");
+fn make_fixture_dir(t, root: u8[:], relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
+    t.check_fixture_path(relative, "make_fixture_dir", file, line);
     var current = str(root);
     for component in split(relative, '/') {
         let next = str(current, "/", component);
         current = copy(next);
-        if !make_dir(current[..]) { t.fail_raw(str("cannot create fixture directory: ", current)); }
+        if !make_dir(current[..]) { t.fail_raw(str("cannot create fixture directory: ", current), file, line); }
     }
     return current;
 }
-fn repo_root(t) -> u8[>..] {
+fn repo_root(t, file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     var root: u8[>..] = [];
     if env("GOOSE_TEST_REPO", root) && root.len > 0 { return root; }
     if env("PWD", root) && root.len > 0 { return root; }
-    t.fail_raw("cannot determine repository root: GOOSE_TEST_REPO and PWD are unset");
+    t.fail_raw("cannot determine repository root: GOOSE_TEST_REPO and PWD are unset", file, line);
     return str(".");
 }
-fn suite_root(t) -> u8[>..] {
+fn suite_root(t, file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     var root: u8[>..] = [];
     if env("GOOSE_TEST_SOURCE_DIR", root) && root.len > 0 { return root; }
-    return t.repo_root();
+    return t.repo_root(file, line);
 }
-fn fixture_path(t, relative: u8[:]) -> u8[>..] {
+fn fixture_path(t, relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
+    if find(relative, "\0") >= 0 { t.fail_raw("NUL in fixture path", file, line); }
     if starts_with(relative, "/") { return str(relative); }
-    if find(relative, "\0") >= 0 { t.fail_raw("NUL in fixture path"); }
     var base: u8[>..] = [];
     if env("GOOSE_TEST_FIXTURES", base) && base.len > 0 { return str(base, "/", relative); }
-    return str(t.suite_root(), "/", relative);
+    return str(t.suite_root(file, line), "/", relative);
 }
-fn repo_path(t, relative: u8[:]) -> u8[>..] {
+fn repo_path(t, relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
+    if find(relative, "\0") >= 0 { t.fail_raw("NUL in repository path", file, line); }
     if starts_with(relative, "/") { return str(relative); }
-    return str(t.repo_root(), "/", relative);
+    return str(t.repo_root(file, line), "/", relative);
 }
-fn read_fixture(t, relative: u8[:]) -> u8[>..] {
-    let path = t.fixture_path(relative);
+fn read_fixture(t, relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
+    let path = t.fixture_path(relative, file, line);
     var data: u8[>..] = [];
-    if !read_file(path, data) { t.fail_raw(str("cannot read fixture: ", relative, " (", path, ")")); }
+    if !read_file(path, data) { t.fail_raw(str("cannot read fixture: ", relative, " (", path, ")"), file, line); }
     return data;
 }
 // Runtime fixture read resolved from the suite directory. Goose's compile-time
 // embed_file() intrinsic always resolves relative to the source file that names
 // it, so a cross-module helper cannot redirect that intrinsic; use this helper
 // for suite-relative shared data that does not need compile-time embedding.
-fn embed_fixture(t, relative: u8[:]) -> u8[>..] { return t.read_fixture(relative); }
-fn copy_fixture(t, source: u8[:], root: u8[:], relative: u8[:]) -> u8[>..] {
-    let path = if starts_with(source, "/") { str(source) } else { t.fixture_path(source) };
+fn embed_fixture(t, relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] { return t.read_fixture(relative, file, line); }
+fn copy_fixture(t, source: u8[:], root: u8[:], relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
+    let path = if starts_with(source, "/") { str(source) } else { t.fixture_path(source, file, line) };
     var data: u8[>..] = [];
-    if !read_file(path, data) { t.fail_raw(str("cannot read source fixture: ", source, " (", path, ")")); }
-    t.write_fixture(root, relative, data);
+    if !read_file(path, data) { t.fail_raw(str("cannot read source fixture: ", source, " (", path, ")"), file, line); }
+    t.write_fixture(root, relative, data, file, line);
     return str(root, "/", relative);
 }
-fn entries(t, path: u8[:]) -> u8[>..] {
+fn entries(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     var names: u8[>..] = [];
-    if !list_dir(path, names) { t.fail_raw(str("cannot list directory: ", path)); }
+    if !list_dir(path, names) { t.fail_raw(str("cannot list directory: ", path), file, line); }
     return names;
 }
-fn entry_names(t, path: u8[:]) -> u8[>..] {
+fn entry_names(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     // Flat copy with NUL separators (Goose arrays cannot hold growable slices).
     var names: u8[>..] = [];
     var sizes = [0];
@@ -551,13 +552,13 @@ fn entry_names(t, path: u8[:]) -> u8[>..] {
         names.resize(sizes[0], 0);
         status = gt_entries(str(path, "\0"), names, sizes);
     }
-    if status != 0 { t.fail_raw(str("cannot list directory: ", path)); }
+    if status != 0 { t.fail_raw(str("cannot list directory: ", path), file, line); }
     if sizes[0] == 0 { return []; }
     return str(names[..sizes[0] - 1]);
 }
 fn expect_entries(t, path: u8[:], expected: const (const u8[:])[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
     record(t);
-    let packed = t.entry_names(path);
+    let packed = t.entry_names(path, file, line);
     var count = 0;
     for name in split(packed, 0) { if name.len > 0 { count++; } }
     if count != expected.len {
@@ -581,46 +582,46 @@ fn expect_entries(t, path: u8[:], expected: const (const u8[:])[:], file: u8[:],
 // Environment gates for opt-in project modes. env_required returns the value or
 // skips with a reason naming the missing variable; env_lines parses a
 // newline-separated list into a flat NUL-separated list (split(result, 0)).
-fn env_required(t, name: u8[:], hint: u8[:]) -> u8[>..] {
+fn env_required(t, name: u8[:], hint: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     var value: u8[>..] = [];
     if !env(name, value) || value.len == 0 {
-        t.skip(str(hint, ": set ", name));
+        t.skip(str(hint, ": set ", name), file, line);
     }
     return value;
 }
-fn env_lines(t, name: u8[:], hint: u8[:]) -> u8[>..] {
-    let raw = t.env_required(name, hint);
+fn env_lines(t, name: u8[:], hint: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
+    let raw = t.env_required(name, hint, file, line);
     var out: u8[>..] = [];
     for line in split(raw, '\n') {
         if line.len == 0 { continue; }
         if out.len > 0 { out.push(0); }
         out.append(line);
     }
-    if out.len == 0 { t.skip(str(hint, ": ", name, " contains no paths")); }
+    if out.len == 0 { t.skip(str(hint, ": ", name, " contains no paths"), file, line); }
     return out;
 }
 
 // Suite arguments after the runner's `--` separator. The runner exports only
 // the count of trailing arguments (GOOSE_TEST_SUITE_ARGC), so raw_args never
 // depends on the runner's fixed argument layout.
-fn raw_args(t) -> u8[:][>..] {
+fn raw_args(t, file: u8[:] = src_file(), line: i64 = src_line()) -> u8[:][>..] {
     let all = args();
     var raw_count: u8[>..] = [];
     if !env("GOOSE_TEST_SUITE_ARGC", raw_count) {
-        t.fail("GOOSE_TEST_SUITE_ARGC is not set; run suite arguments through goose-test");
+        t.fail("GOOSE_TEST_SUITE_ARGC is not set; run suite arguments through goose-test", file, line);
         return [];
     }
     let count, ok = parse_int(raw_count);
     if !ok || count < 0 || count > all.len {
-        t.fail(str("invalid GOOSE_TEST_SUITE_ARGC: ", show(raw_count)));
+        t.fail(str("invalid GOOSE_TEST_SUITE_ARGC: ", show(raw_count)), file, line);
         return [];
     }
     var out: u8[:][>..] = [];
     for i in all.len - count..all.len { out.push(all[i]); }
     return out;
 }
-fn first_raw_arg(t) -> const u8[:] {
-    let values = t.raw_args();
+fn first_raw_arg(t, file: u8[:] = src_file(), line: i64 = src_line()) -> const u8[:] {
+    let values = t.raw_args(file, line);
     if values.len == 0 { return ""; }
     return values[0];
 }
@@ -672,14 +673,14 @@ fn require_iteration_assertion(t: Test&, before: i64) {
 }
 // Encoded labels never contain literal @ or #. Reserve decimal IDs for cases
 // and keep only unsuffixed bases in the index, including on filtered runs.
-fn unique_label(t, label: u8[:], explicit: bool = false) -> u8[>..] {
-    if label.len == 0 { fail_raw(t, "invalid case label: empty id"); }
+fn unique_label(t, label: u8[:], explicit: bool = false) -> u8[>..], u8[>..] {
+    if label.len == 0 { return "", str("invalid case label: empty id"); }
     var numeric = true;
     for c in label { if c < '0' || c > '9' { numeric = false; break; } }
     var base = if numeric { str("@", label) } else { encode_label(label) };
     let count = t.label_counts.get(base[..]);
     if count {
-        if explicit { fail_raw(t, str("duplicate case id: ", label)); }
+        if explicit { return "", str("duplicate case id: ", label); }
         count++;
         format(base, "#", count);
     } else {
@@ -687,10 +688,10 @@ fn unique_label(t, label: u8[:], explicit: bool = false) -> u8[>..] {
         t.reserved_labels.append(base);
         t.label_counts.insert(t.reserved_labels[start..], 1);
     }
-    return base;
+    return base, "";
 }
-fn run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool) {
-    if t.iteration >= 0 { t.fail("nested case ranges are ambiguous"); }
+fn run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file: u8[:] = src_file(), line: i64 = src_line()) {
+    if t.iteration >= 0 { t.fail("nested case ranges are ambiguous", file, line); }
     let i = t.seen; t.seen++;
     var allowed = t.selected < 0 || t.selected == i;
     if allowed && t.row_filter.len > 0 {
@@ -737,38 +738,43 @@ fn run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool) {
     if message.len > 0 && !t.skipped && !t.pending_outcome { t.failed = true; }
     t.skipped = false; t.pending_outcome = false; t.iteration = -1; t.current_start = t.current_label.len;
 }
-fn named<Body>(t, label: u8[:]) {
-    let id = t.unique_label(label);
-    t.run_row(id, label, -1, false) { Body(); };
+fn named<Body>(t, label: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
+    let id, error = t.unique_label(label, false);
+    if error.len > 0 { t.fail(error, file, line); return; }
+    t.run_row(id, label, -1, false, file, line) { Body(); };
 }
-fn named_id<Body>(t, id: u8[:], label: u8[:]) {
-    let value = t.unique_label(id, true);
-    t.run_row(value, label, -1, false) { Body(); };
+fn named_id<Body>(t, id: u8[:], label: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
+    let value, error = t.unique_label(id, true);
+    if error.len > 0 { t.fail(error, file, line); return; }
+    t.run_row(value, label, -1, false, file, line) { Body(); };
 }
-fn each<Body>(t, values) { t.cases(values.len) { i => Body(values[i]); }; }
-fn cases<Body>(t, n: i64) {
-    if n <= 0 { t.fail("empty parameter range"); }
+fn each<Body>(t, values, file: u8[:] = src_file(), line: i64 = src_line()) {
+    t.cases(values.len, file, line) { i => Body(values[i]); };
+}
+fn cases<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
+    if n <= 0 { t.fail("empty parameter range", file, line); }
     for offset in n {
         let i = t.seen;
-        t.run_row("", "", i, true) { Body(offset); };
+        t.run_row("", "", i, true, file, line) { Body(offset); };
         if t.fail_fast && t.failed { break; }
     }
 }
-fn cases_prefixed<Body>(t, prefix: u8[:], n: i64) {
-    if n <= 0 { t.fail("empty parameter range"); }
+fn cases_prefixed<Body>(t, prefix: u8[:], n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
+    if n <= 0 { t.fail("empty parameter range", file, line); }
     for offset in n {
         let label = str(prefix, offset);
-        let id = t.unique_label(label);
-        t.run_row(id, label, -1, false) { Body(offset); };
+        let id, error = t.unique_label(label, false);
+        if error.len > 0 { t.fail(error, file, line); return; }
+        t.run_row(id, label, -1, false, file, line) { Body(offset); };
         if t.fail_fast && t.failed { break; }
     }
 }
-fn each_case<Body>(t, items) { t.each(items) { value => Body(value); }; }
-fn each_case_named<Body>(t, prefix: u8[:], items) { t.cases_prefixed(prefix, items.len) { i => Body(items[i]); }; }
-fn generated<Body>(t, n: i64) {
-    if t.row_filter.len > 0 { t.fail("use --case for generated properties"); }
-    if n <= 0 { t.fail("empty parameter range"); }
-    if t.iteration >= 0 { t.fail("nested case ranges are ambiguous"); }
+fn each_case<Body>(t, items, file: u8[:] = src_file(), line: i64 = src_line()) { t.each(items, file, line) { value => Body(value); }; }
+fn each_case_named<Body>(t, prefix: u8[:], items, file: u8[:] = src_file(), line: i64 = src_line()) { t.cases_prefixed(prefix, items.len, file, line) { i => Body(items[i]); }; }
+fn generated<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
+    if t.row_filter.len > 0 { t.fail("use --case for generated properties", file, line); }
+    if n <= 0 { t.fail("empty parameter range", file, line); }
+    if t.iteration >= 0 { t.fail("nested case ranges are ambiguous", file, line); }
     if t.selected >= 0 {
         if t.selected >= n { return; }
         t.iteration = t.selected; t.checks++;
@@ -826,8 +832,8 @@ fn random_inclusive(r: rng&, low: i64, high: i64) -> i64 {
     if span == 0 { return rand_u64(r) as i64; }
     return ((low as u64) + rand_u64(r) % span) as i64;
 }
-fn property<Body>(t, n: i64) {
-    t.generated(n) { i =>
+fn property<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
+    t.generated(n, file, line) { i =>
         var r = rng { s: ((t.seed as u64) * 11400714819323198485) ^ (i as u64) ^ 0x1e3779b97f4a7c15 };
         Body(r);
     };
@@ -836,7 +842,7 @@ fn property<Body>(t, n: i64) {
 // context and retain the seed/case label for --failed replay.
 fn property_pair<Body>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
     if a_low > a_high || b_low > b_high { t.fail_raw("expected valid property ranges", file, line); }
-    t.generated(n) { i =>
+    t.generated(n, file, line) { i =>
         let r = property_rng(t.seed, i);
         let a = random_inclusive(r, a_low, a_high);
         let b = random_inclusive(r, b_low, b_high);
@@ -845,11 +851,11 @@ fn property_pair<Body>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i
 }
 // Deterministic structured byte-string generator for parser/format tests.
 // Alphabet bytes are chosen uniformly; length is in 0..max_len.
-fn property_bytes<Body>(t, n: i64, alphabet: u8[:], max_len: i64) {
-    if alphabet.len == 0 { t.fail_raw("expected nonempty alphabet"); }
-    if max_len < 0 { t.fail_raw("expected nonnegative max length"); }
-    t.property(n) { r =>
-        let length = (rand_u64(r) % ((max_len + 1) as u64)) as i64;
+fn property_bytes<Body>(t, n: i64, alphabet: u8[:], max_len: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
+    if alphabet.len == 0 { t.fail_raw("expected nonempty alphabet", file, line); }
+    if max_len < 0 { t.fail_raw("expected nonnegative max length", file, line); }
+    t.property(n, file, line) { r =>
+        let length = (rand_u64(r) % ((max_len as u64) + 1)) as i64;
         var out: u8[>..] = [];
         for i in length {
             out.push(alphabet[(rand_u64(r) % (alphabet.len as u64)) as i64]);
@@ -880,7 +886,7 @@ fn check_shrink<Value, Shrink, Accept>(t, input: Value, budget: i64 = 256, file:
 // For monotone predicates, find the smallest nonnegative failing value.
 fn integer_property<Accept>(t, n: i64, upper: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
     if upper <= 0 { t.fail_raw("expected positive upper bound", file, line); }
-    t.property(n) { r =>
+    t.property(n, file, line) { r =>
         let value = (rand_u64(r) % (upper as u64)) as i64;
         record(t);
         if !Accept(value) {
@@ -912,7 +918,7 @@ fn boundary_ints(low: i64, high: i64) -> i64[>..] {
 }
 fn check_int_boundaries<Accept>(t, low: i64, high: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
     let values = boundary_ints(low, high);
-    t.each_case(values) { value =>
+    t.each_case(values, file, line) { value =>
         record(t);
         if !Accept(value) { fail_raw(t, str("boundary counterexample ", value), file, line); }
     };
@@ -922,9 +928,9 @@ fn check_int_boundaries<Accept>(t, low: i64, high: i64, file: u8[:] = src_file()
 // counterexample found by deleting half the distance to low at each step.
 fn check_int_range<Accept>(t, n: i64, low: i64, high: i64, budget: i64 = 4096, file: u8[:] = src_file(), line: i64 = src_line()) {
     if low > high { t.fail_raw("expected low <= high", file, line); }
-    if n <= 0 { t.fail("empty parameter range"); }
+    if n <= 0 { t.fail("empty parameter range", file, line); }
     if budget < 0 { t.fail_raw("invalid shrink budget", file, line); }
-    t.generated(n) { i =>
+    t.generated(n, file, line) { i =>
         let r = property_rng(t.seed, i);
         let value = random_inclusive(r, low, high);
         record(t);
@@ -963,9 +969,9 @@ fn check_int_range<Accept>(t, n: i64, low: i64, high: i64, budget: i64 = 4096, f
 // domains shrink each coordinate toward its low bound and keep failures only.
 fn check_int_pair<Accept>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i64, budget: i64 = 4096, file: u8[:] = src_file(), line: i64 = src_line()) {
     if a_low > a_high || b_low > b_high { t.fail_raw("expected valid property ranges", file, line); }
-    if n <= 0 { t.fail("empty parameter range"); }
+    if n <= 0 { t.fail("empty parameter range", file, line); }
     if budget < 0 { t.fail_raw("invalid shrink budget", file, line); }
-    t.generated(n) { i =>
+    t.generated(n, file, line) { i =>
         let r = property_rng(t.seed, i);
         let a = random_inclusive(r, a_low, a_high);
         let b = random_inclusive(r, b_low, b_high);
