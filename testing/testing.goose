@@ -5,6 +5,7 @@ import json;
 
 extern fn gt_fixture(root: const u8[:], relative: const u8[:], data: const u8[:]) -> i32;
 extern fn gt_same_file(left: const u8[:], right: const u8[:]) -> i32;
+extern fn gt_entries(path: const u8[:], out: u8[:], sizes: i64[:]) -> i32;
 
 enum RowId { Named { id: u8[], label: u8[] }, Number { value: i64 } }
 enum Outcome { Pass, Skip { message: u8[] }, Fail { message: u8[] }, Pending { message: u8[] } }
@@ -543,14 +544,16 @@ fn entries(t, path: u8[:]) -> u8[>..] {
 }
 fn entry_names(t, path: u8[:]) -> u8[>..] {
     // Flat copy with NUL separators (Goose arrays cannot hold growable slices).
-    let raw = t.entries(path);
     var names: u8[>..] = [];
-    for part in split(raw, if find(raw, "\0") >= 0 { '\0' } else { '\n' }) {
-        if part.len == 0 { continue; }
-        if names.len > 0 { names.push(0); }
-        names.append(part);
+    var sizes = [0];
+    var status = gt_entries(str(path, "\0"), names, sizes);
+    if status == -2 {
+        names.resize(sizes[0], 0);
+        status = gt_entries(str(path, "\0"), names, sizes);
     }
-    return names;
+    if status != 0 { t.fail_raw(str("cannot list directory: ", path)); }
+    if sizes[0] == 0 { return []; }
+    return str(names[..sizes[0] - 1]);
 }
 fn expect_entries(t, path: u8[:], expected: const (const u8[:])[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
     record(t);
