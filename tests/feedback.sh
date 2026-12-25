@@ -290,7 +290,7 @@ for doc in README.md API.md docs/plan.md; do
 done
 must_file_grep README.md 'raw_args'
 must_file_grep README.md 'verify-many'
-must_file_grep README.md 'list --rows'
+must_file_grep README.md 'list SUITE --rows'
 must_file_grep docs/plan.md 'verify-many'
 must_file_grep API.md 'embed_file'
 
@@ -348,8 +348,8 @@ must_grep m4_early '1 passed, 0 failed, 0 skipped'
 run_status m5_rows 0 ./goose-test check bench/rows.goose
 run_status m5_split 0 ./goose-test check bench/split.goose
 if [[ ! -x tools/benchmark.sh ]]; then fail 'm6: tools/benchmark.sh is not executable'; fi
-must_file_grep README.md 'cold native build+run'
-must_file_grep README.md 'four functions under'
+must_file_grep README.md 'make bench'
+must_file_grep docs/plan.md 'tools/benchmark.sh'
 
 run_status strict_pending 1 ./goose-test verify tests/feedback/policy.goose --strict --jobs 2
 must_grep_count strict_pending '1 passed, 5 failed, 0 skipped' 2

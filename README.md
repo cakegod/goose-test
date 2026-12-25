@@ -44,11 +44,14 @@ automatically; no `main` is needed.
 - Assertions need `Test&`. A helper that checks values must take a generic test
   type: `fn helper<T>(t: T&) { t.truth(true); }`.
 - `t.each`, `t.cases` and `t.named` make rows. Filter one row with
-  `--filter 'suite::function[id]'`; `--list --rows` prints row IDs.
+  `--filter 'suite::function[id]'`; `goose-test list SUITE --rows` prints
+  row IDs.
 - `t.skip("reason")` skips a case, `t.pending("reason")` marks a pending one,
   and `t.xfail("reason") { ... };` marks a known failure. Pending is not passed.
 - `import process;` adds `t.run`, `t.expect` and `t.reject` for child processes.
 - `t.fixture`, `t.temp_dir` and `t.sandbox` provide test directories.
+- `t.raw_args()` returns the suite arguments after `--`; `t.first_raw_arg()`
+  returns the first one or an empty string.
 
 A plain `fn test_x() { assert(true); }` also runs, but built-in asserts are not
 counted by `--strict`.
@@ -71,7 +74,8 @@ profile.ci.backend=both
 profile.ci.json=events.jsonl
 ```
 
-Each line is `key=value`. Later lines win, and flags override the file.
+Each line is `key=value`. For single-value keys, later lines win, and flags
+override the file. Repeated `path=` lines add more test folders.
 `--profile ci` loads the `profile.ci.*` lines.
 
 Use `path` to list test folders (not recursive). `group.NAME=resource` makes
@@ -100,19 +104,24 @@ Rows inside one function always run serially.
 
 - `--both` runs debug and native in project mode.
 - `--debug` or `--native` picks one backend.
-- `--quiet` hides PASS lines. `--strict` fails tests with no counted assertions.
+- `--quiet` hides PASS lines. `--strict` fails tests with no counted
+  assertions, and also rejects skipped or pending outcomes.
 - `--json FILE` and `--junit FILE` write machine-readable reports.
-- `--failed` reruns recorded failures. `--approve` updates snapshots.
+- `--failed` reruns recorded failures. `run --approve` and `verify --approve`
+  update snapshots.
 - `--jobs N`, `--suite-jobs N`, `--timeout SECONDS` and `--retries N` set limits.
 - `--isolation thread|suite|serial|process` overrides the config.
 
-Exit codes: 0 pass, 1 test failure, 2 usage error, 3 compile or link failure,
-4 only skips or pending results, 124 or 137 timeout or forced kill.
+Exit codes: 0 pass, 1 test failure, 2 usage error, 3 compile or link failure
+from `check` or native builds, 4 only skips or pending results, 124 or 137
+timeout or forced kill. A debug link failure or a suite that exits before
+writing a result exits 1.
 
 ## More
 
 - [API.md](API.md): assertions, fixtures, processes and helpers.
 - `examples/`: small working suites.
+- `make bench` runs the assertion microbenchmarks and `tools/benchmark.sh`.
 - [docs/plan.md](docs/plan.md): design notes, properties and shrinking helpers,
   report formats and measurements.
 - `goose-test COMMAND --help` prints the options for one command.

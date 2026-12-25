@@ -43,7 +43,7 @@ compatible). `t.fixture(relative, data)` and `t.temp_dir(relative)` share the
 per-test directory. Use explicit roots or `sandbox()` for fresh state per row.
 `t.read_fixture(relative)` defaults to the suite directory unless `fixtures=`
 is configured. `t.binary("app")` resolves `binary.app=` or `GOOSE_TEST_BINARY_app`;
-it does not build the application. See [project mode](README.md#start-a-project).
+it does not build the application. See [project mode](README.md#configuration).
 
 ## Share assertions
 
@@ -78,9 +78,11 @@ t.reject(argv, "invalid option", 1, opts);
 ```
 
 `run` returns status without asserting it. `expect` checks a normal exit;
-`reject` also checks the diagnostic. `command` and `capture` are compatibility
-APIs (legacy signal encoding and replacement environments). `ProcessOptions`
-inherits by default and overlays supplied entries. `clear_environment: true`
+`reject` also checks for empty stdout and a diagnostic in stderr. `command`
+is a compatibility API with legacy 128+signal encoding; `command` and
+`capture` replace the environment when you supply entries, while `run`,
+`expect` and `reject` use `ProcessOptions`. `ProcessOptions` inherits by
+default and overlays supplied entries. `clear_environment: true`
 replaces the environment, even with no entries. Diagnostics show variable names,
 not their values; argv and captured output can still contain sensitive text.
 Use `--keep-failed` to retain failed scratch directories.

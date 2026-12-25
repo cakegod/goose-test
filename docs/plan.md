@@ -1,14 +1,11 @@
 # goose-test: implementation and verification plan
 
-Target Goose v2026.6 first. Keep a reusable standalone project and import a squashed
-Git subtree at `tools/vendor/goose-test` in PyPoE-C. A plain clone must work without
-sibling checkouts, Python, submodules or a globally installed Goose. Pin and verify
-the compiler; respect GOOSE_BIN. Keep all generated code, binaries, caches and
-benchmark artifacts in `.cache/goose`. The README states what ships today; this
-document records the implementation status, design boundaries and measurements.
-The migration feedback log
-`docs/plans/goose-test-feedback.md` in the PyPoE checkout and `tests/feedback.sh`
-name the completed fixes.
+Target Goose v2026.6 first. Keep a reusable standalone project. A plain clone
+must work without sibling checkouts, Python, submodules or a globally installed
+Goose. Pin and verify the compiler; respect GOOSE_BIN. Keep all generated code,
+binaries, caches and benchmark artifacts in `.cache/goose`. The README states
+what ships today; this document records the implementation status, design
+boundaries and measurements. `tests/feedback.sh` names the completed fixes.
 
 ## Design constraints
 
@@ -46,9 +43,9 @@ Do not treat language benchmark claims as framework measurements.
    quoted arguments, Unicode, binary output, simultaneous large streams, exits,
    signals and leaked children. Keep OS calls behind a minimal POSIX adapter for
    the Linux x86-64 CI target; no shell interpretation of test arguments. No Python. Provide
-   file/tree assertions and readable diffs. Migrate a real PyPoE-C suite early;
-   then migrate validation, workflows and local_client, eliminating `emit` branches.
-   Game fixtures and codecs stay in PyPoE-C. Test goose-lint as a second consumer.
+   file/tree assertions and readable diffs. Use it on a real data-heavy suite early,
+   then cover validation, workflows and local clients. Game fixtures and codecs
+   stay in the consuming project. Test a linter as a second consumer.
 4. **Backends.** Separate sequential TinyCC `run --debug` and optimized native
    `build` paths at generation time. Use persistent contained Goose workers for
    independent unit workloads. Schedule contiguous ranges of tiny cases, separate
@@ -79,7 +76,7 @@ Do not treat language benchmark claims as framework measurements.
    Record compiler/flags, input size, median/min, variance, throughput and peak RSS
    in fresh processes. Compare handwritten loop, generic assertions and parameter
    cases at one million checks; measure cold/warm builds, scheduling overhead,
-   success/failure paths and real PyPoE-C data. Verify identical outputs. Keep
+   success/failure paths and real project data. Verify identical outputs. Keep
    changes on measured wins, not speculative optimizations. **Implemented:**
    `make bench` microbenchmarks and `tools/benchmark.sh` cold/warm plus row-vs-
    function partition measurements (numbers in the project plan). Results are
@@ -92,13 +89,11 @@ Do not treat language benchmark claims as framework measurements.
 
 ## Adoption gates
 
-Before retiring a legacy runner: retain every original assertion, compare actual
+Before adopting a new runner: retain every original assertion, compare actual
 case IDs and counts, run debug and optimized tests including negative controls,
 record timing and peak memory, and verify offline execution. Treat missing data
 as explicit skips, unresolved parity as failures outside the green gate, never
-as passing coverage. Keep the migration inventory accurate. Update the standalone
-repository first, then sync via `git subtree pull --prefix=tools/vendor/goose-test
-<repository> main --squash`. Do not publish without approval.
+as passing coverage. Keep the migration inventory accurate.
 
 ## Adversarial review and measurement notes
 
@@ -110,7 +105,7 @@ child writes and transitive embedded input changes. See `tests/hostile.sh`,
 `tests/check.sh` and `tests/cache.sh`. Install jq and xmllint for independent
 report parsing. A failed gate must block subtree promotion.
 
-On the PyPoE-C CLI suite, seven alternating optimized runs per variant with
+On a real CLI suite, seven alternating optimized runs per variant with
 two workers produced identical summaries. Returning resized capture buffers
 instead of copying populated prefixes measured 0.8323 s versus 0.8168 s median,
 both 15,636 KiB peak RSS. Do not retain that change. These measurements exclude
@@ -123,8 +118,10 @@ generators, boundary values, integer pair scans and deletion shrinking; custom
 strategies use compile-time callback chains (`check_shrink`) and structured byte
 inputs use `property_bytes`. Goose compile-time function values replace stored
 callbacks, so there are no runtime callback objects. Reports are explicit JSONL
-and JUnit files, and `verify-many` preserves one ordered boundary per requested
-suite/backend, including a synthetic failed summary/testcase when a suite fails
-before running. Process adaptation targets Linux POSIX x86-64, matching the
+and JUnit files. In `verify-many`, thread and suite isolation preserve one
+ordered boundary per requested suite/backend; process isolation preserves one
+ordered boundary per scheduled native function/backend. Both add a synthetic
+failed summary/testcase when a scheduled run fails before producing results.
+Process adaptation targets Linux POSIX x86-64, matching the
 project CI; isolation is tested separately from contained worker recovery for
 detached processes and abrupt exits.
