@@ -29,7 +29,7 @@ missing=$(comm -23 <(public_methods testing/*.goose process/process.goose) <(
 ))
 if [[ -n $missing ]]; then echo "Missing API examples for $missing" >&2; exit 1; fi
 # Count every public declaration including overloads, across all topics.
-test "$(public_methods testing/*.goose process/process.goose | wc -l)" -le 40
+test "$(public_methods testing/*.goose process/process.goose | wc -l)" -le 41
 awk '
     /^fn / && /reason: u8\[:\] = ""/ && !/^fn gt_/ {
         if (!/reason: u8\[:\] = "", site: Site = Site \{ src_file\(\), src_line\(\) \}/) exit 1

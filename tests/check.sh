@@ -32,7 +32,7 @@ for jobs in 1 2; do
 done
 cmp "$out/negative1" "$out/negative2"
 ./goose-test verify examples/commands.goose --jobs 2
-if ./goose-test run tests/negative.goose --failed --json "$out/report" --junit "$out/suite" >"$out/failed"; then exit 1; fi
+if ./goose-test run tests/negative.goose --native --failed --json "$out/report" --junit "$out/suite" >"$out/failed"; then exit 1; fi
 grep -q '0 passed, 3 failed' "$out/failed"
 test "$(wc -l <"$out/report")" = 4
 grep -q 'failures="3"' "$out/suite"

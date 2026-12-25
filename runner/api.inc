@@ -1,5 +1,5 @@
 core check equal compare each
-values approx_equal require_some
+values approx_equal approx_close require_some
 items is_sorted is_unique items_equal
 text bytes_equal json_equal
 rows named done_row

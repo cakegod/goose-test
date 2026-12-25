@@ -107,7 +107,7 @@ done
 
 # M4, M5, m3: typed assertions, fixture helpers in testing and arbitrary links.
 run_status M4_M5_assertions 0 ./goose-test run tests/feedback/assertions.goose --native --quiet
-must_grep M4_M5_assertions '2 passed, 0 failed, 0 skipped; 0 iterations; functions=2, assertions=17'
+must_grep M4_M5_assertions '2 passed, 0 failed, 0 skipped; 0 iterations; functions=2, assertions=19'
 run_status M4_M5_fixtures 0 ./goose-test run tests/feedback/fixtures.goose --native --quiet
 must_grep M4_M5_fixtures '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=12'
 run_status M4_m3_contains_fail 1 ./goose-test run tests/feedback/assertions_fail.goose --debug --filter test_contains_item --quiet
@@ -305,7 +305,7 @@ must_grep L1_locations 'locations.goose:29: failure: cannot start or capture /de
 must_grep L1_locations 'locations.goose:32: failure: expected empty value, got out'
 must_grep L1_locations 'locations.goose:36: failure: sandbox already sets cwd'
 must_grep L1_locations 'locations.goose:41: failure: duplicate case id: dup'
-must_grep L1_locations '1 passed, 12 failed, 0 skipped; 1 iterations; functions=12, assertions=8'
+must_grep L1_locations '1 passed, 12 failed, 0 skipped; 1 iterations; functions=12, assertions=6'
 must_not_grep L1_locations 'testing/testing.goose:'
 must_not_grep L1_locations 'process/process.goose:'
 

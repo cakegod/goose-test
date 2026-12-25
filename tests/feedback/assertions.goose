@@ -14,6 +14,8 @@ fn test_collections(t: Test&) {
     t.compare("a", "b", "not equal reason") { a, b => a != b };
     t.bytes_equal("a", "a", "bytes reason");
     t.approx_equal(1.0, 1.0, 0.1, "approx reason");
+    t.approx_close(1.0, 1.01, 0.02, Approx.Relative, "relative reason");
+    t.approx_close(1.0, 1.0, 1.0, Approx.Ulp, "ulp reason");
     t.check(true, "boolean reason");
 }
 fn test_files_and_links(t: Test&) {

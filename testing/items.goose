@@ -1,12 +1,14 @@
 fn is_sorted(t, items, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
     gt_record(t);
     for value, i in items {
-        if i > 0 && value < items[i - 1] { gt_fail_raw(t, str("out of order at index ", i, note(reason)), site.file, site.line, "is_sorted"); }
+        if value != value { gt_fail_raw(t, str("NaN at index ", i, " is not sortable", note(reason)), site.file, site.line, "is_sorted"); return; }
+        if i > 0 && value < items[i - 1] { gt_fail_raw(t, str("out of order at index ", i, ": expected ", items[i - 1], ", got ", value, note(reason)), site.file, site.line, "is_sorted"); }
     }
 }
 fn is_unique(t, items, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
     gt_record(t);
     for value, i in items {
+        if value != value { gt_fail_raw(t, str("NaN at index ", i, " is not comparable", note(reason)), site.file, site.line, "is_unique"); return; }
         for j in i {
             if items[j] == value { gt_fail_raw(t, str("duplicate at indices ", j, " and ", i, ": ", value, note(reason)), site.file, site.line, "is_unique"); }
         }

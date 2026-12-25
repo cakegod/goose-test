@@ -7,9 +7,12 @@ fn omit(t, kind: Omit, reason: u8[:], site: Site = Site { src_file(), src_line()
         if reason.len == 0 { t.gt_fail_raw("missing pending reason", site.file, site.line); }
         t.pending_outcome = true;
     }
-    return str(reason) from execute;
+    return str(gt_plain(reason)) from execute;
 }
-fn xfail<Body>(t, reason: u8[:], site: Site = Site { src_file(), src_line() }) {
+fn gt_xfailable(check: u8[:]) -> bool {
+    return check == "check" || check == "equal" || check == "compare" || check == "bytes_equal" || check == "json_equal" || check == "approx_equal" || check == "require_some" || check == "is_sorted" || check == "is_unique" || check == "items_equal" || check == "file_bytes_equal" || check == "file_id_equal" || check == "entries_equal" || check == "snapshot" || check == "command" || check == "check_int" || check == "check_int_pair" || check == "check_bytes" || check == "check_shrink";
+}
+fn xfail<Body>(t, reason: u8[:], site: Site = Site { src_file(), src_line() }, check: u8[:] = "") {
     if reason.len == 0 { return str(site.file, ":", site.line, ": failure: missing pending reason") from execute; }
     t.callbacks++;
     let message = execute(t, false) { Body(); };
@@ -20,10 +23,13 @@ fn xfail<Body>(t, reason: u8[:], site: Site = Site { src_file(), src_line() }) {
     if message.len == 0 {
         return str(site.file, ":", site.line, ": failure: unexpected pass (XPASS): ", reason) from execute;
     }
+    // Setup errors and framework misuse stay failures, not expected failures.
+    if !gt_xfailable(t.last_check) || (check.len > 0 && t.last_check != check) { return message from execute; }
+    let clean = gt_plain(reason);
     t.pending_outcome = true;
     let newline = find(message, "\n");
     let end = if newline < 0 { message.len } else { newline };
-    return str("pending: ", reason, " (", message[..end], ")", message[end..]) from execute;
+    return str("pending: ", clean, " (", message[..end], ")", message[end..]) from execute;
 }
 // Context values are formatted only on failure, not on the hot path.
 fn context<Body>(t, key: u8[:], value) {

@@ -29,6 +29,8 @@ Use native Goose expressions for ordinary predicates. `check` records a boolean.
 `equal` records both values. `compare` evaluates each operand once, passes
 them to a statically compiled predicate and renders both on failure.
 A reason is optional. Give `compare` a reason that describes the relation.
+Reasons escape newlines and control bytes in diagnostics so suite text cannot
+forge runner log lines; diagnostics truncate once at 4096 bytes.
 
 | Task | Call |
 | --- | --- |
@@ -38,13 +40,16 @@ A reason is optional. Give `compare` a reason that describes the relation.
 | Membership, exclusion | `t.check(contains(xs, x))`, `t.check(!contains(xs, x))` |
 | Substring, prefix, suffix | `t.check(find(s, part) >= 0)`, `t.check(starts_with(s, part))`, `t.check(ends_with(s, part))` |
 | Absent, present, borrow | `t.check(!opt)`, `t.equal(!opt, false)`, `let v .= t.require_some(opt);` |
-| Numeric tolerance | `t.approx_equal(actual, expected, tolerance)` |
+| Numeric tolerance | `t.approx_equal(actual, expected, tolerance)`, `t.approx_close(actual, expected, tolerance, Approx.Relative, "reason")`, `Approx.Ulp` |
 | Ordered, unordered, distinct values | `t.items_equal(a, b)`, `t.items_equal(a, b, Items.Multiset)`, `t.items_equal(a, b, Items.Set)` |
 | Nondecreasing, no duplicates | `t.is_sorted(xs)`, `t.is_unique(xs)` |
 | Bytes, JSON | `t.bytes_equal(a, b)`, `t.json_equal(a, b)` |
 
 Set comparison ignores multiplicity. Multiset comparison preserves it.
-Both and `is_unique` use pairwise equality for small tables. JSON ignores
+Both and `is_unique` use pairwise equality for small tables. `approx_equal`
+takes an absolute tolerance; `approx_close` also supports relative error
+(`Approx.Relative`) and an ordered ULP distance (`Approx.Ulp`). NaN is rejected
+everywhere; equal infinities pass approximate checks. JSON ignores
 object order, respects array order, rejects duplicate keys and compares
 number spellings exactly. Byte diagnostics give a zero-based offset, one-based
 line and byte column, and bounded hex previews.
@@ -59,9 +64,17 @@ Use `t.named("label") { ... };` for automatic disambiguation or
 An empty explicit key fails. Exit a checked row early with `t.done_row()`.
 
 - `t.count(Count.Assertions, 3)` and `t.count(Count.Cases, 2)` set exact totals.
+  If any row is skipped or pending, the `Count.Assertions` expectation is not
+  enforced for that function; `Count.Cases` is always enforced. Strict mode
+  still rejects the skipped or pending row unless `--allow-skipped` is set.
 - `t.omit(Omit.Skip, reason)` and `t.omit(Omit.Pending, reason)` require reasons.
   Strict mode rejects either unless explicitly allowed.
-- `t.xfail(reason) { ... };` fails on an unexpected pass.
+- `t.xfail(reason) { ... };` fails on an unexpected pass. Setup errors and
+  framework misuse (missing binary, invalid range, bad fixture path, spawn
+  failure) remain failures. Pass an expected check name third
+  (`t.xfail(reason, site, "equal")`) to require that assertion kind. A matching
+  failure marks the test pending and returns from the test immediately, so code
+  after the `xfail` block does not run.
 - `t.context(key, value) { ... };` formats the value only on failure.
 
 Use a generic helper throughout the call chain. Forward one typed call site

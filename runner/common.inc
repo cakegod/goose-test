@@ -200,7 +200,7 @@ fn start_suite(){
             continue;
         }
         let parent_done=!r.partial && !r.pending && !r.skipped && !r.failed && bracket<0 && opts.selected<0 && !opts.fast;
-        if r.rows.len==0 || r.message.len>0 {emit(key(id),r.failed && !r.skipped && !r.pending,r.skipped,r.pending,r.ns,diagnostic(r.message),r.cases,parent_done,site(r.rows.len),r.unmatched);}
+        if r.rows.len==0 || r.message.len>0 {emit(key(id),r.failed && !r.skipped && !r.pending,r.skipped,r.pending,r.ns,r.message,r.cases,parent_done,site(r.rows.len),r.unmatched);}
         else if parent_done {format(failures,"done ",key(id),"\n");}
         for verified in r.verified {format(failures,"done ",key(id),"[seed=",verified.seed,",case=",verified.index,"]\n");}
     }

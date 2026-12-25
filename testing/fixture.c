@@ -2,6 +2,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -155,4 +156,27 @@ int32_t gt_snapshot_target(Bytes path, Bytes out) {
     free(dir);
     free(copy);
     return n;
+}
+
+// Approximate float comparison for the assertion API. Mode 0 is absolute,
+// 1 is relative to the larger magnitude, 2 is an ordered ULP distance.
+int32_t gt_approx(double actual, double expected, double tolerance, int32_t mode) {
+    if (isnan(actual) || isnan(expected) || isnan(tolerance) || tolerance < 0) return 0;
+    if (actual == expected) return 1;
+    if (mode == 0) return fabs(actual - expected) <= tolerance;
+    if (mode == 1) {
+        double scale = fmax(fabs(actual), fabs(expected));
+        if (!isfinite(scale)) return 0;
+        return fabs(actual - expected) <= tolerance * scale;
+    }
+    if (mode == 2) {
+        if (isinf(actual) || isinf(expected)) return 0;
+        union { double d; uint64_t u; } a, b;
+        a.d = actual; b.d = expected;
+        int64_t ia = (a.u >> 63) ? -(int64_t)(a.u & 0x7fffffffffffffffULL) : (int64_t)a.u;
+        int64_t ib = (b.u >> 63) ? -(int64_t)(b.u & 0x7fffffffffffffffULL) : (int64_t)b.u;
+        int64_t diff = ia > ib ? ia - ib : ib - ia;
+        return (double)diff <= tolerance;
+    }
+    return 0;
 }

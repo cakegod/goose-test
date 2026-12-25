@@ -52,6 +52,7 @@ root struct Test {
     assertions:          i64                    = 0,
     checks:              i64                    = 0,
     skipped:             bool                   = false,
+    last_check:          const u8[:]            = "",
     current_label:       u8[>..]                = [],
     current_start:       i64                    = 0,
     snapshots:           SnapshotCandidate[>..] = [],
@@ -113,9 +114,21 @@ fn gt_preview(value: u8[:]) -> u8[>..] {
     if i < value.len { format(out, "... (", value.len, " bytes total)"); }
     return out;
 }
+fn gt_plain(text: u8[:]) -> u8[>..] {
+    var out: u8[>..] = [];
+    let hex = "0123456789abcdef";
+    for c in text {
+        if c == '\n' { out.append("\\n"); }
+        else if c == '\r' { out.append("\\r"); }
+        else if c == '\t' { out.append("\\t"); }
+        else if c < 32 || c == 127 { out.append("\\x"); out.push(hex[c >> 4]); out.push(hex[c & 15]); }
+        else { out.push(c); }
+    }
+    return out;
+}
 fn note(reason: u8[:]) -> u8[>..] {
     if reason.len == 0 { return []; }
-    return str(" [", reason, "]");
+    return str(" [", gt_plain(reason), "]");
 }
 // Never guess a helper path from a basename, or read an arbitrary caller path.
 fn failure_source(file: u8[:], line: i64) -> u8[>..] {
@@ -135,6 +148,7 @@ fn failure_source(file: u8[:], line: i64) -> u8[>..] {
     return [];
 }
 fn gt_fail_raw(t, reason: u8[:], source: u8[:] = src_file(), line: i64 = src_line(), check: u8[:] = "setup", actual: u8[:] = "", expected: u8[:] = "", path: u8[:] = "", offset: i64 = -1) {
+    t.last_check = check;
     var suite: u8[>..] = [];
     let own = env("GOOSE_TEST_SUITE", suite) && (source == "goose_test_suite.goose" || suite == source || ends_with(suite, str("/", source)));
     let file = if own && source == "goose_test_suite.goose" { str(suite) } else { str(source) };
@@ -154,7 +168,7 @@ fn gt_fail_raw(t, reason: u8[:], source: u8[:] = src_file(), line: i64 = src_lin
 fn check(t, ok: bool, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
     gt_record(t);
     if !ok {
-        let message = if reason.len > 0 { reason } else { "expected true, got false" };
+        var message: u8[>..] = if reason.len > 0 { gt_plain(reason) } else { "expected true, got false" };
         gt_fail_raw(t, message, site.file, site.line, "check", "false", "true");
     }
 }
@@ -342,5 +356,5 @@ fn each<Body>(t, values, prefix: u8[:] = "", site: Site = Site { src_file(), src
         offset++;
         if t.fail_fast && t.failed { break; }
     }
-    if offset == 0 { t.check(false, "empty parameter range", site); }
+    if offset == 0 { t.gt_fail_raw("empty parameter range", site.file, site.line, "setup"); }
 }

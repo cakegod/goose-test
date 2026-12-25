@@ -52,7 +52,7 @@ fn check_int<Accept>(t, low: i64, high: i64, sample: Sample = Sample.Edges, site
         Monotone draw => { n = draw.n; monotone = true; },
     }
     if low > high { t.gt_fail_raw("expected low <= high", site.file, site.line); }
-    if n <= 0 { t.check(false, "empty parameter range", site); }
+    if n <= 0 { gt_record(t); t.gt_fail_raw("empty parameter range", site.file, site.line, "setup"); }
     if budget < 0 { t.gt_fail_raw("invalid shrink budget", site.file, site.line); }
     t.generated(n, site) { _, r =>
         let value = random_inclusive(r, low, high);
@@ -100,7 +100,7 @@ fn check_int<Accept>(t, low: i64, high: i64, sample: Sample = Sample.Edges, site
 // domains shrink each coordinate toward its low bound and keep failures only.
 fn check_int_pair<Accept>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i64, budget: i64 = 4096, site: Site = Site { src_file(), src_line() }) {
     if a_low > a_high || b_low > b_high { t.gt_fail_raw("expected valid property ranges", site.file, site.line); }
-    if n <= 0 { t.check(false, "empty parameter range", site); }
+    if n <= 0 { gt_record(t); t.gt_fail_raw("empty parameter range", site.file, site.line, "setup"); }
     if budget < 0 { t.gt_fail_raw("invalid shrink budget", site.file, site.line); }
     t.generated(n, site) { _, r =>
         let a = random_inclusive(r, a_low, a_high);

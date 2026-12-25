@@ -60,7 +60,8 @@ automatically; no `main` is needed.
   `--filter 'suite::function[id]'` for an encoded ID or `--filter 'suite::function[=display label]'` for a display label. `goose-test list SUITE --rows` prints
   row IDs.
 - `t.omit(Omit.Skip, "reason")` skips a case, `t.omit(Omit.Pending, "reason")` marks a pending one,
-  and `t.xfail("reason") { ... };` marks a known failure. Pending is not passed.
+  and `t.xfail("reason") { ... };` marks a known assertion failure. Setup errors
+  stay failures, and code after a matching pending `xfail` does not run.
 - `import process;` adds `t.command` (exit zero by default) for child processes.
   Suites named `process.goose` or `testing.goose` and sibling files with those
   names work with short imports.

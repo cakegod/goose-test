@@ -6,7 +6,7 @@ check:
 	tools/goose format --check discover.goose testing process examples tests benchmarks/agent.goose
 	tools/goose check discover.goose --offline
 test: check
-	@rc=0; for suite in check portable hostile cache feedback agent review regress_review process_review project_review; do \
+	@rc=0; for suite in check portable hostile cache feedback agent review regress_review process_review project_review soundness_review; do \
 		echo "Running tests/$$suite.sh"; \
 		bash "tests/$$suite.sh" || { echo "FAILED tests/$$suite.sh" >&2; rc=1; }; \
 	done; exit $$rc

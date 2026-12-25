@@ -3,7 +3,7 @@ fn generated<Body>(t, n: i64, site: Site = Site { src_file(), src_line() }) {
     if t.has_generator || t.seen > 0 { t.gt_fail_raw("use one generated property per test function", site.file, site.line); }
     t.has_generator = true;
     if t.row_filter.len > 0 { t.gt_fail_raw("use --case for generated properties", site.file, site.line); }
-    if n <= 0 { t.check(false, "empty parameter range", site); }
+    if n <= 0 { gt_record(t); t.gt_fail_raw("empty parameter range", site.file, site.line, "setup"); }
     if t.iteration >= 0 { t.check(false, "nested case ranges are ambiguous", site); }
     if t.selected >= 0 {
         if t.selected >= n { return; }
@@ -19,37 +19,82 @@ fn generated<Body>(t, n: i64, site: Site = Site { src_file(), src_line() }) {
         t.verified.push(RetryCase { t.seed, t.selected });
         return;
     }
+    var cases: RetryCase[>..] = [];
     if t.retry.len > 0 {
         if t.prior.len == 0 { return; }
         for retry in t.prior {
             if retry.index >= n { continue; }
             if !t.retries.remove(generated_label(retry.seed, retry.index)) { continue; }
-            let previous = t.seed; t.seed = retry.seed;
-            t.iteration = retry.index; t.checks++;
-            let before = t.assertions;
-            if t.timed { t.case_start = clock_ns(); }
-            t.in_generated = true;
-            var state = property_rng(t.seed, retry.index); Body(retry.index, state);
-            require_iteration_assertion(t, before);
-            t.in_generated = false;
-            t.iteration = -1;
-            t.seed = previous;
-            t.verified.push(RetryCase { retry.seed, retry.index });
+            cases.push(RetryCase { retry.seed, retry.index });
         }
-        return;
+    } else {
+        for i in n { cases.push(RetryCase { t.seed, i }); }
     }
     t.in_generated = true;
-    for i in n {
-        t.iteration = i; t.checks++;
+    let original_seed = t.seed;
+    var pending_passes: RetryCase[>..] = [];
+    var emitted = false;
+    for c in cases {
+        t.seed = c.seed;
+        t.iteration = c.index; t.checks++;
         let before = t.assertions;
         if t.timed { t.case_start = clock_ns(); }
-        var state = property_rng(t.seed, i); Body(i, state);
-        require_iteration_assertion(t, before);
-        t.iteration = -1;
+        let state = property_rng(c.seed, c.index);
+        var message = execute(t, false) { Body(c.index, state); };
+        gt_apply_policy(t, message);
+        if t.strict && message.len == 0 && before == t.assertions { message = "no assertions"; }
+        let ns = if t.timed { clock_ns() - t.case_start } else { 0 };
+        let label = generated_label(c.seed, c.index);
+        if message.len == 0 && !t.pending_outcome && !t.skipped {
+            if emitted {
+                let row_ns = ns;
+                t.rows.push(Row { id: RowId.Named { id: copy(label), label: copy(label) }, outcome: Outcome.Pass, ns: row_ns });
+            } else {
+                pending_passes.push(RetryCase { c.seed, c.index });
+            }
+            t.verified.push(RetryCase { c.seed, c.index });
+            continue;
+        }
+        if t.pending_outcome {
+            for p in pending_passes {
+                let plabel = generated_label(p.seed, p.index);
+                t.rows.push(Row { id: RowId.Named { id: copy(plabel), label: copy(plabel) }, outcome: Outcome.Pass });
+            }
+            pending_passes.clear(); emitted = true;
+            t.rows.push(Row { id: RowId.Named { id: copy(label), label: copy(label) }, outcome: Outcome.Pending { message: copy(message) }, ns: ns });
+            t.pending_outcome = false;
+            t.verified.push(RetryCase { c.seed, c.index });
+            continue;
+        }
+        if t.skipped {
+            for p in pending_passes {
+                let plabel = generated_label(p.seed, p.index);
+                t.rows.push(Row { id: RowId.Named { id: copy(plabel), label: copy(plabel) }, outcome: Outcome.Pass });
+            }
+            pending_passes.clear(); emitted = true;
+            t.rows.push(Row { id: RowId.Named { id: copy(label), label: copy(label) }, outcome: Outcome.Skip { message: copy(message) }, ns: ns });
+            t.skipped = false;
+            t.verified.push(RetryCase { c.seed, c.index });
+            continue;
+        }
+        // A property failure is terminal for this property function, like a
+        // failing row; expected/exempt rows continue to the next iteration.
+        pending_passes.clear();
+        t.rows.push(Row { id: RowId.Named { id: copy(label), label: copy(label) }, outcome: Outcome.Fail { message: copy(message) }, ns: ns });
+        t.failed = true;
+        if t.selected < 0 && t.retry.len == 0 {
+            for retry in t.prior {
+                if t.in_generated && retry.seed == c.seed && retry.index >= 0 && retry.index < c.index { t.verified.push(RetryCase { retry.seed, retry.index }); }
+            }
+        }
+        t.in_generated = false; t.iteration = -1; t.seed = original_seed;
+        return "" from execute;
     }
     t.in_generated = false;
+    t.iteration = -1;
+    t.seed = original_seed;
     for retry in t.prior {
-        if retry.seed == t.seed && retry.index >= 0 && retry.index < n { t.verified.push(RetryCase { retry.seed, retry.index }); }
+        if retry.seed == original_seed && retry.index >= 0 && retry.index < n { t.verified.push(RetryCase { retry.seed, retry.index }); }
     }
 }
 fn property_rng(seed: i64, index: i64) -> rng {
