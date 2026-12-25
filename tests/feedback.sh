@@ -350,10 +350,10 @@ must_grep R1_bad_report 'Cannot write JSON report:'
 run_status R1_bad_agg 2 ./goose-test verify-many tests/feedback/counts.goose --junit "$out/no-such-dir/report.xml" --quiet
 must_grep R1_bad_agg 'Cannot write JUnit report:'
 must_not_grep R1_bad_agg 'counts::'
-run_status R1_rows_filter 1 ./goose-test list tests/feedback/labels.goose --rows --filter 'test_labels[absent]'
+run_status R1_rows_filter 2 ./goose-test list tests/feedback/labels.goose --rows --filter 'test_labels[absent]'
 must_grep R1_rows_filter 'no rows matched'
 must_not_grep R1_rows_filter 'labels::test_labels'
-run_status R1_rows_case 1 ./goose-test list tests/feedback/labels.goose --rows --case 999
+run_status R1_rows_case 2 ./goose-test list tests/feedback/labels.goose --rows --case 999
 must_grep R1_rows_case 'no rows matched'
 must_not_grep R1_rows_case 'labels::test_labels'
 repo=$PWD
