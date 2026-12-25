@@ -5,6 +5,11 @@ Run `goose-test --api` for a runnable suite. Use `--api METHOD` for one signatur
 The runner discovers modules from suite code. Add `import process;` for child
 processes. [Runner options](README.md) include filtering, replay and approval.
 
+Goose v2026.6 on Linux x86-64 requires Bash and GCC. Use
+`let bytes = embed_file("data/input.txt");` for a literal path relative to
+the declaring module. This embeds bytes at compile time. Use `read_fixture`
+for runtime inputs.
+
 ## Assertions
 
 ```goose

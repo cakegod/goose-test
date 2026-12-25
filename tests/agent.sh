@@ -61,6 +61,7 @@ if command -v jq >/dev/null; then
         if "${probe[@]}" "$candidate" >log 2>&1; then exit 1; fi
     done
     cmp before .cache/goose/history/tests/agent.goose.failed
+else echo 'SKIP regression proof tests require jq' >&2
 fi
 printf 'import testing;\nfn test_is_empty(t: Test&) {}\n' >tests/empty.goose
 bin=$("$runner" build tests/empty.goose)

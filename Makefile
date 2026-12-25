@@ -6,12 +6,10 @@ check:
 	tools/goose format --check discover.goose testing process examples tests benchmarks/agent.goose
 	tools/goose check discover.goose --offline
 test: check
-	bash tests/check.sh
-	bash tests/portable.sh
-	bash tests/hostile.sh
-	bash tests/cache.sh
-	bash tests/feedback.sh
-	bash tests/agent.sh
+	@rc=0; for suite in check portable hostile cache feedback agent review; do \
+		echo "Running tests/$$suite.sh"; \
+		bash "tests/$$suite.sh" || { echo "FAILED tests/$$suite.sh" >&2; rc=1; }; \
+	done; exit $$rc
 bench:
 	tools/goose build benchmarks/assertions.goose --offline -o .cache/goose/assertions
 	@for mode in raw assert generated; do .cache/goose/assertions $$mode || exit 1; done

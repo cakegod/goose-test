@@ -69,7 +69,9 @@ for jobs in 1 3; do
     grep -q 'PASS review::test_later' "$out/log"
     test "$(wc -l <"$out/events")" = 11
     if command -v jq >/dev/null; then jq -es 'length==11' "$out/events" >/dev/null; fi
-    if command -v xmllint >/dev/null; then xmllint --noout "$out/suite"; fi
+    if command -v xmllint >/dev/null; then xmllint --noout "$out/suite"
+    elif command -v python3 >/dev/null; then python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$out/suite"
+    else echo 'SKIP XML validation requires xmllint or python3' >&2; fi
 done
 ./goose-test run tests/review.goose --filter double --case 0 --quiet
 ./goose-test run tests/review.goose --filter 'double[same#2]' --quiet
