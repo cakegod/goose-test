@@ -180,6 +180,14 @@ prints a binary path. Use `"$bin" --exact module::test_name` for pure tests.
 Rebuild after editing inputs. The launcher manages scratch directories, project
 configuration, timeouts, reports and failure history.
 
+## Evaluate agent-written tests
+
+Run `bash benchmarks/agent.sh` for the reference suite, or pass a candidate
+Goose source file. The scorer uses jq. It runs the suite in debug mode against
+two implementations, checks the failure sites and replays each failing function.
+It reports source size, JSONL size and time for the first two runs.
+See the [task contract](docs/plan.md#agent-evaluation) for candidate tests.
+
 ## More
 
 - [API.md](API.md): assertions, fixtures, processes and helpers.

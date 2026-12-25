@@ -127,3 +127,24 @@ reserved module names through the index scanner.
 Process adaptation targets Linux POSIX x86-64, matching the
 project CI; isolation is tested separately from contained worker recovery for
 detached processes and abrupt exits.
+
+## Agent evaluation
+
+Give the agent the following contract and an API guide. Use the same model,
+budget and tools when comparing guides. Save its first candidate before repairs.
+The fixture is an executable resolved by `t.binary("app")`. Write four test
+functions with one outcome each. Start with `import testing;` and `import process;`.
+
+| Test | Contract | Check |
+| --- | --- | --- |
+| `test_items` | `items` emits two a bytes and one b byte in any order, with no newline. | `same_multiset` |
+| `test_invalid` | `--invalid` exits 1 with empty stdout and `invalid option` on stderr. | `reject` |
+| `test_json` | `json` emits an object with a `prefix` string of 512 a characters and `items` containing a single object with numeric `id` 19. | `json_equal` |
+| `test_preserve` | `update PATH` exits 1 with `invalid request` on stderr and leaves the input file unchanged. | `preserve` with `reject` |
+
+Run `bash benchmarks/agent.sh candidate.goose` on trusted candidates. The
+runner executes arbitrary suite code. Score first-attempt compilation,
+passing on the good version, detection of all four defects and exact replay.
+Use the agent trace for tool calls, output tokens and time to the first
+discriminating candidate. The benchmark reports bytes and runner latency
+separately. Its reference suite is a deterministic check of the scorer.

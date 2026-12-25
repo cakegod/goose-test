@@ -1,6 +1,6 @@
 # goose-test API by task
 
-See [runner options](README.md) or `goose-test COMMAND --help`. The
+Run `goose-test --api` for a compilable reference. See [runner options](README.md) or `goose-test COMMAND --help`. The
 [API suite](tests/feedback/api.goose) is a runnable example.
 
 ## Check a value

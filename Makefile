@@ -2,7 +2,7 @@
 setup:
 	tools/goose install
 check:
-	tools/goose format --check discover.goose testing process examples tests
+	tools/goose format --check discover.goose testing process examples tests benchmarks/agent.goose
 	tools/goose check discover.goose --offline
 test: check
 	bash tests/check.sh
