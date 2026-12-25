@@ -6,18 +6,50 @@ NR == FNR {
     }
     next
 }
-/^enum / { types[$2] = $0; type_name[++type_count] = $2 }
+function norm(text) {
+    gsub(/[ \t]+/, " ", text)
+    gsub(/^ /, "", text)
+    gsub(/ $/, "", text)
+    return text
+}
+/^(enum|struct) / {
+    type = $2
+    sub(/[<{].*/, "", type)
+    block = $0
+    if ($0 !~ /}/) {
+        collecting = type
+        next
+    }
+    if (!(type in types)) {
+        types[type] = norm($0)
+        type_name[++type_count] = type
+    }
+    next
+}
+collecting != "" {
+    block = block " " $0
+    if ($0 ~ /^}/) {
+        types[collecting] = norm(block)
+        sub(/, }/, " }", types[collecting])
+        type_name[++type_count] = collecting
+        collecting = ""
+    }
+    next
+}
 /^fn / {
+    orig = $0
     name = $2
     sub(/[<(].*/, "", name)
     if (!(name in topic)) next
-    sig = $0
+    sig = orig
     sub(/^fn [^(]+[(](owner|t)(, )?/, "(", sig)
     sub(/(, )?site: Site = Site \{ src_file\(\), src_line\(\) \}/, "", sig)
     # Ignore braces in defaults such as Exit.Code { 0 }.
     if (match(sig, /\)( -> [^{}]+)? \{/)) sig = substr(sig, 1, RSTART + RLENGTH - 3)
-    if (name == "check_shrink") sub(/\)/, ", shrink)", sig)
-    if (/<[^>]*Body>/) {
+    if (name == "check_shrink") {
+        sub(/\)/, ", shrink: Shrink)", sig)
+    }
+    if (orig ~ /<[^>]*Body>/) {
         arg = ""
         if (name == "each") arg = "value"
         if (name == "generated") arg = "i, rng"
@@ -26,8 +58,10 @@ NR == FNR {
         if (name == "in_sandbox") arg = "dir"
         sig = sig " { " (arg ? arg " => " : "") "... };"
     }
-    if (/<Predicate>/) sig = sig " { a, b => predicate };"
-    if (/<[^>]*Accept>/) sig = sig " { " (name == "check_int_pair" ? "a, b" : "value") " => predicate };"
+    if (orig ~ /<Predicate>/) sig = sig " { a, b => predicate };"
+    if (orig ~ /<[^>]*Accept>/) sig = sig " { " (name == "check_int_pair" ? "a, b" : "value") " => predicate };"
+    if (name == "check_shrink") notes[name] = "// check_shrink<Value, Shrink, Accept>: Value is the input type; Shrink(value) returns (next: Value, more: bool); Accept(value) returns bool"
+    if (name == "require_some") notes[name] = "// require_some<T>: T is the optional value type"
     signature[name] = "t." name sig
 }
 END {
@@ -38,15 +72,21 @@ END {
         if (!signature[name]) exit 1
         if (last != group) {
             print "// " group "  import testing;" (group == "process" ? " import process;" : "")
+            if (!site_shown && ("Site" in types)) {
+                print types["Site"]
+                shown["Site"] = 1
+                site_shown = 1
+            }
             last = group
         }
         for (j = 1; j <= type_count; j++) {
             type = type_name[j]
-            if (!shown[type] && signature[name] ~ (": " type "([ ,)]|$)")) {
+            if (!shown[type] && signature[name] ~ (": " type "([ ,=)]|$)")) {
                 print types[type]
                 shown[type] = 1
             }
         }
+        if (name in notes) print notes[name]
         print signature[name]
     }
     if (!last) {

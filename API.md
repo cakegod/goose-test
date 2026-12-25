@@ -2,6 +2,8 @@
 
 Run `goose-test --api` for a runnable suite. Use `--api METHOD` for one signature,
 `--api TOPIC` for a family, or `--api all` for every method and its option types.
+Type output includes `Site`, `ProcessOptions` and the enums used by signatures;
+generic signatures list their type parameters and callback contracts.
 The runner discovers modules from suite code. Add `import process;` for child
 processes. [Runner options](README.md) include filtering, replay and approval.
 
@@ -35,10 +37,11 @@ forge runner log lines; diagnostics truncate once at 4096 bytes.
 | Task | Call |
 | --- | --- |
 | True, false, explicit failure | `t.check(ok)`, `t.check(!ok)`, `t.check(false, "reason")` |
-| Empty, nonempty | `t.equal(xs.len, 0)`, `t.check(xs.len > 0)` |
+| Empty, nonempty | `t.equal(xs.len, 0)`, `t.nonempty(xs, "reason")` |
 | Strict order with evidence | `t.compare(a, b, "ascending") { x, y => x < y };` |
-| Membership, exclusion | `t.check(contains(xs, x))`, `t.check(!contains(xs, x))` |
-| Substring, prefix, suffix | `t.check(find(s, part) >= 0)`, `t.check(starts_with(s, part))`, `t.check(ends_with(s, part))` |
+| Membership, exclusion | `t.contains(xs, x, "reason")`, `t.not_contains(xs, x, "reason")` |
+| Prefix, suffix | `t.starts_with(s, part, "reason")`, `t.ends_with(s, part, "reason")` |
+| Inclusive range | `t.between(value, low, high, "reason")` |
 | Absent, present, borrow | `t.check(!opt)`, `t.equal(!opt, false)`, `let v .= t.require_some(opt);` |
 | Numeric tolerance | `t.approx_equal(actual, expected, tolerance)`, `t.approx_close(actual, expected, tolerance, Approx.Relative, "reason")`, `Approx.Ulp` |
 | Ordered, unordered, distinct values | `t.items_equal(a, b)`, `t.items_equal(a, b, Items.Multiset)`, `t.items_equal(a, b, Items.Set)` |
@@ -51,7 +54,9 @@ takes an absolute tolerance; `approx_close` also supports relative error
 (`Approx.Relative`) and an ordered ULP distance (`Approx.Ulp`). NaN is rejected
 everywhere; equal infinities pass approximate checks. JSON ignores
 object order, respects array order, rejects duplicate keys and compares
-number spellings exactly. Byte diagnostics give a zero-based offset, one-based
+number spellings exactly. `contains` and `not_contains` scan collections and
+report the needle and collection; `nonempty` checks any value with `.len`;
+`between` checks inclusive bounds. All four report runtime values and reasons. Byte diagnostics give a zero-based offset, one-based
 line and byte column, and bounded hex previews.
 
 ## Rows and outcomes

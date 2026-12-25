@@ -176,3 +176,13 @@ fn json_equal(t, actual: u8[:], expected: u8[:], reason: u8[:] = "", site: Site 
         gt_fail_raw(t, str(message, note(reason)), site.file, site.line, "json_equal", diff.actual, diff.expected, path);
     }
 }
+fn starts_with(t, text: u8[:], prefix: u8[:], reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
+    gt_record(t);
+    if find(text, prefix) != 0 { gt_fail_raw(t, str("expected ", show(text), " to start with ", show(prefix), note(reason)), site.file, site.line, "starts_with", show(text), show(prefix)); }
+}
+fn ends_with(t, text: u8[:], suffix: u8[:], reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
+    gt_record(t);
+    var found = text.len >= suffix.len;
+    if found { found = text[text.len - suffix.len..] == suffix; }
+    if !found { gt_fail_raw(t, str("expected ", show(text), " to end with ", show(suffix), note(reason)), site.file, site.line, "ends_with", show(text), show(suffix)); }
+}

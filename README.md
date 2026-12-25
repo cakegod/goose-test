@@ -176,7 +176,12 @@ recorded cases stay unresolved and fail replay with a stale selection error.
   counts cases, and `stale` counts unresolved case selections.
   A backend that times out or fails
   before producing results writes a synthetic suite error event, summary and
-  JUnit testcase instead of leaving missing or stale reports.
+  JUnit testcase instead of leaving missing or stale reports. A hard crash
+  (`exit`, abort) in a single-suite run is re-run per function so surviving
+  tests keep their results and the crashing function reports `CRASH`.
+- `verify` runs both backends even after a debug runtime crash or timeout and
+  prints `[verify] DIVERGENCE: debug exit X, native exit Y` when results differ.
+  Shared discovery or compile failures (exit 3) report once.
 - `--failed` reruns recorded failures. After `verify`, project `--both` and
   `verify-many`, a failure from either backend stays recorded until all backends
   that failed it pass it. With no explicit backend, replay selects the recorded
@@ -187,16 +192,19 @@ recorded cases stay unresolved and fail replay with a stale selection error.
   approval log entry per update. A failing run cannot approve snapshots. Verification
   stages all candidates and checks agreement across backends before publishing.
 - `--jobs N`, `--suite-jobs N`, `--timeout SECONDS` and `--retries N` set limits.
+  Failures and timeouts are retried up to `--retries N`; a pass after a retry
+  prints `FLAKY passed after N retries`, adds `"flaky":true` to the JSON
+  summary and adds `flaky=N` to the aggregate line when nonzero.
 - `--isolation thread|suite|serial|process` overrides the config.
-- `verify-many --filter` skips suites with no matching functions (and fails
-  with exit 2 if none match). `--fail-fast` stops scheduling new suites after a
-  failure. `list SUITE --rows` fails with `no rows matched` when a row filter or
-  `--case` selects nothing.
+- An empty function filter or `list --rows` selection is a usage error (exit 2)
+  with no matching-tests or `no rows matched` message. `verify-many --filter`
+  skips suites with no matching functions (and fails with exit 2 if none match).
+  `--fail-fast` stops scheduling new suites after a failure.
 
-Exit codes: 0 pass, 1 test failure, 2 usage error, 3 compile or link failure
-from `check` or native builds, 4 only skips or pending results, 124 or 137
-timeout or forced kill. A debug link failure or a suite that exits before
-writing a result exits 1.
+Exit codes: 0 pass, 1 test failure, 2 usage or selection error, 3 compile or
+link failure, 4 only skips or pending results, 124 or 137 timeout or forced
+kill. A single-suite hard crash is attributed per function and exits 1; a
+suite exiting 137 is reported as a timeout with its reports.
 
 ## Edit and replay
 

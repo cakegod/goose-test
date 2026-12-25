@@ -128,6 +128,21 @@ Process adaptation targets Linux POSIX x86-64, matching the
 project CI; isolation is tested separately from contained worker recovery for
 detached processes and abrupt exits.
 
+The adversarial review pass hardened the runner and assertion library. Project
+discovery fails on broken, empty or unparsable suites and on reserved or
+namespaced modules; configuration accepts BOM, CRLF, comments and spaced `=`
+with line-numbered errors, applies profiles after base settings and validates
+all profiles; `--list` validates options and deduplicates paths. Generated
+iterations continue after skip, pending and xfail rows; setup and misuse errors
+are not xfail-able; NaN and infinity handling and relative/ULP approximations
+are explicit; reasons escape control characters; diagnostics truncate once.
+Retries report `FLAKY` passes and `flaky` JSON/aggregate fields; hard crashes are
+recovered per function with `CRASH` attribution; `verify` runs both backends
+and reports divergence; empty selections exit 2. `regress` snapshots and hashes
+both binaries with fresh cwds, ABBA trials and per-case matching; child spawns
+resolve PATH from the child environment and strip runner variables; fixture,
+path and temp-dir helpers share traversal and symlink checks.
+
 ## Agent evaluation
 
 Give the agent the following contract and an API guide. Use the same model,

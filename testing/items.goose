@@ -46,3 +46,24 @@ fn items_equal(t, actual, expected, mode: Items = Items.Ordered, reason: u8[:] =
         }
     }
 }
+fn contains(t, items, needle, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
+    gt_record(t);
+    var found = false;
+    for value in items { if value == needle { found = true; break; } }
+    if !found { gt_fail_raw(t, str("expected to contain ", show(needle), " in ", show(items), note(reason)), site.file, site.line, "contains", show(items), show(needle)); }
+}
+fn not_contains(t, items, needle, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
+    gt_record(t);
+    var found = false;
+    for value in items { if value == needle { found = true; break; } }
+    if found { gt_fail_raw(t, str("expected not to contain ", show(needle), " in ", show(items), note(reason)), site.file, site.line, "not_contains", show(items), show(needle)); }
+}
+fn nonempty(t, items, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
+    gt_record(t);
+    if items.len == 0 { gt_fail_raw(t, str("expected nonempty value", note(reason)), site.file, site.line, "nonempty", "0", "> 0"); }
+}
+fn between(t, value, low, high, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
+    gt_record(t);
+    var expected: u8[>..] = str(show(low), "..", show(high));
+    if value < low || value > high { gt_fail_raw(t, str("expected ", show(value), " between ", expected, note(reason)), site.file, site.line, "between", show(value), expected); }
+}
