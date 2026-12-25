@@ -4,6 +4,10 @@ Run `goose-test --api` for a runnable suite. Use `--api METHOD` for one signatur
 `--api TOPIC` for a family, or `--api all` for every method and its option types.
 Type output includes `Site`, `ProcessOptions` and the enums used by signatures;
 generic signatures list their type parameters and callback contracts.
+Discovery rejects suite access to runner state fields (`assertions`, `strict`,
+`rows`, ...) and internal functions/types (`gt_record`, `Row`, `Outcome`, ...)
+as a guard against accidental strict-mode bypass; Goose has no private fields,
+so this is not a security sandbox.
 The runner discovers modules from suite code. Add `import process;` for child
 processes. [Runner options](README.md) include filtering, replay and approval.
 

@@ -82,6 +82,26 @@ fn line_at(src: u8[:], pos: i64) -> i64 {
     for c in src[..pos] { if c == '\n' { line++; } }
     return line;
 }
+fn forbidden_member(name: u8[:]) -> bool {
+    return name == "assertions" || name == "checks" || name == "failed" || name == "pending_outcome" || name == "skipped" || name == "expected_assertions" || name == "expected_cases" || name == "incomplete" || name == "callbacks" || name == "outcome" || name == "snapshots" || name == "strict" || name == "allow_skipped" || name == "last_check" || name == "source_cache" || name == "source_starts" || name == "current_label" || name == "current_start" || name == "sandbox_id" || name == "rows";
+}
+fn forbidden_internal(name: u8[:]) -> bool {
+    return name == "gt_record" || name == "gt_fail_raw" || name == "gt_run_row" || name == "gt_apply_policy" || name == "gt_compare_bytes" || name == "gt_file_bytes" || name == "gt_unique_label" || name == "execute" || name == "Row" || name == "Outcome" || name == "RowKind" || name == "SnapshotCandidate";
+}
+// Goose has no private struct fields. Reject direct suite access to runner state
+// and internals so strict counting cannot be rewritten accidentally.
+fn guard_suite(src: u8[:], path: u8[:]) {
+    var pos = 0;
+    var prev_dot = false;
+    while pos < src.len {
+        let word = token(src, pos);
+        if word.len == 0 { break; }
+        if forbidden_internal(word) || (prev_dot && forbidden_member(word)) {
+            abort(str(path, ":", line_at(src, pos), ": suite may not access runner internals: ", word));
+        }
+        prev_dot = word == ".";
+    }
+}
 fn main() {
     let a = args();
     if a.len > 2 && (a[1] == "--index" || a[1] == "--index-lines") {
@@ -90,6 +110,7 @@ fn main() {
             scan_path.clear(); scan_path.append(path);
             var contents: u8[>..] = [];
             if !read_file(path, contents) { abort(path); }
+            guard_suite(contents, path);
             var start = 0;
             for c, i in path { if c == '/' { start = i + 1; } }
             let module = path[start..path.len - 6];
@@ -146,6 +167,7 @@ fn main() {
     }
     var text: u8[>..] = [];
     if !read_file(a[1], text) { abort(a[1]); }
+    guard_suite(text, a[1]);
     let src = text[..];
     // A module is needed only if a suite or helper references one of its methods.
     let api = embed_file("runner/api.inc");

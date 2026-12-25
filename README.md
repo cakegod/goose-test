@@ -191,6 +191,9 @@ recorded cases stay unresolved and fail replay with a stale selection error.
   functions. `run --approve` and `verify --approve` update snapshots and write one
   approval log entry per update. A failing run cannot approve snapshots. Verification
   stages all candidates and checks agreement across backends before publishing.
+  Suite code cannot name runner state fields (`assertions`, `strict`, `rows`, ...)
+  or framework internals (`gt_record`, `Row`, `Outcome`, ...): discovery rejects
+  them before compiling so strict counting cannot be rewritten.
 - Plain `list SUITE` reads the scanner index without compiling; suites with local
   imports or `extern` declarations use the compiled path. `list --rows` still
   runs the suite.
