@@ -154,7 +154,7 @@ recorded cases stay unresolved and fail replay with a stale selection error.
 ./goose-test verify tests/math_checks.goose     # debug, then native
 ./goose-test verify-many tests/*.goose --jobs 2  # aggregate several suites
 ./goose-test check tests/math_checks.goose      # compile only
-./goose-test list tests/math_checks.goose       # list functions
+./goose-test list tests/math_checks.goose       # list functions from the scanner index
 ./goose-test build tests/math_checks.goose      # print a standalone binary path
 ```
 
@@ -191,6 +191,9 @@ recorded cases stay unresolved and fail replay with a stale selection error.
   functions. `run --approve` and `verify --approve` update snapshots and write one
   approval log entry per update. A failing run cannot approve snapshots. Verification
   stages all candidates and checks agreement across backends before publishing.
+- Plain `list SUITE` reads the scanner index without compiling; suites with local
+  imports or `extern` declarations use the compiled path. `list --rows` still
+  runs the suite.
 - `--jobs N`, `--suite-jobs N`, `--timeout SECONDS` and `--retries N` set limits.
   Failures and timeouts are retried up to `--retries N`; a pass after a retry
   prints `FLAKY passed after N retries`, adds `"flaky":true` to the JSON

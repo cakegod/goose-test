@@ -84,7 +84,8 @@ fn line_at(src: u8[:], pos: i64) -> i64 {
 }
 fn main() {
     let a = args();
-    if a.len > 2 && a[1] == "--index" {
+    if a.len > 2 && (a[1] == "--index" || a[1] == "--index-lines") {
+        let with_lines = a[1] == "--index-lines";
         for path in a[2..] {
             scan_path.clear(); scan_path.append(path);
             var contents: u8[>..] = [];
@@ -112,6 +113,7 @@ fn main() {
                         abort(str(path, ": suite module name conflicts with imported package: ", module));
                     }
                 } else if depth == 0 && word == "fn" {
+                    let fn_pos = cursor;
                     let f = token(contents, cursor);
                     var probe = cursor;
                     if token(contents, probe) == ":" && token(contents, probe) == ":" {
@@ -125,7 +127,8 @@ fn main() {
                         signature(contents, cursor, path, f);
                         found.insert(f, true);
                         tests++;
-                        print(path, " ", module, "::", f);
+                        if with_lines { print(path, " ", module, "::", f, " ", line_at(contents, fn_pos)); }
+                        else { print(path, " ", module, "::", f); }
                     } else if near_miss(f) && takes_test_ref(contents, cursor) {
                         write_stderr(str("goose-test: warning: ", path, ":", line_at(contents, cursor), ": ", f, " looks like a test but does not start with test_\n"));
                     }

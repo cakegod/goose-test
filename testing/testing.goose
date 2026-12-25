@@ -53,6 +53,8 @@ root struct Test {
     checks:              i64                    = 0,
     skipped:             bool                   = false,
     last_check:          const u8[:]            = "",
+    source_cache:        u8[>..]                = [],
+    source_starts:       i64[>..]               = [],
     current_label:       u8[>..]                = [],
     current_start:       i64                    = 0,
     snapshots:           SnapshotCandidate[>..] = [],
@@ -131,20 +133,20 @@ fn note(reason: u8[:]) -> u8[>..] {
     return str(" [", gt_plain(reason), "]");
 }
 // Never guess a helper path from a basename, or read an arbitrary caller path.
-fn failure_source(file: u8[:], line: i64) -> u8[>..] {
+// Read and index the suite source once per test, not once per failure.
+fn failure_source(t: Test&, file: u8[:], line: i64) -> u8[>..] {
     var path: u8[>..] = [];
     if line < 1 || !env("GOOSE_TEST_SOURCE_FILE", path) || !(path == file || ends_with(path, str("/", file))) { return []; }
-    var source: u8[>..] = [];
-    if !read_file(path, source) { return []; }
-    var index = 1;
-    for row in split(source, '\n') {
-        if line == index {
-            let text = trim(row);
-            if text.len > 0 && text.len <= 240 { return str("\n    ", text); }
-            break;
-        }
-        index++;
+    if t.source_starts.len == 0 {
+        if !read_file(path, t.source_cache) { return []; }
+        t.source_starts.push(0);
+        for c, i in t.source_cache { if c == '\n' { t.source_starts.push(i + 1); } }
     }
+    if line > t.source_starts.len { return []; }
+    let start = t.source_starts[line - 1];
+    let end = if line < t.source_starts.len { t.source_starts[line] - 1 } else { t.source_cache.len };
+    let text = trim(t.source_cache[start..end]);
+    if text.len > 0 && text.len <= 240 { return str("\n    ", text); }
     return [];
 }
 fn gt_fail_raw(t, reason: u8[:], source: u8[:] = src_file(), line: i64 = src_line(), check: u8[:] = "setup", actual: u8[:] = "", expected: u8[:] = "", path: u8[:] = "", offset: i64 = -1) {
@@ -158,12 +160,12 @@ fn gt_fail_raw(t, reason: u8[:], source: u8[:] = src_file(), line: i64 = src_lin
         var prefix: u8[>..] = [];
         format(prefix, file, ":", line, ": --seed ", t.seed, " --case ", t.iteration, ": ");
         if current.len > 0 { format(prefix, "row '", current, "': "); }
-        return str(prefix, reason, failure_source(file, line)) from execute;
+        return str(prefix, reason, failure_source(t, file, line)) from execute;
     }
     if current.len > 0 {
-        return str(file, ":", line, ": failure in row '", current, "': ", reason, failure_source(file, line)) from execute;
+        return str(file, ":", line, ": failure in row '", current, "': ", reason, failure_source(t, file, line)) from execute;
     }
-    return str(file, ":", line, ": failure: ", reason, failure_source(file, line)) from execute;
+    return str(file, ":", line, ": failure: ", reason, failure_source(t, file, line)) from execute;
 }
 fn check(t, ok: bool, reason: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
     gt_record(t);

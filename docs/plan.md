@@ -141,7 +141,12 @@ recovered per function with `CRASH` attribution; `verify` runs both backends
 and reports divergence; empty selections exit 2. `regress` snapshots and hashes
 both binaries with fresh cwds, ABBA trials and per-case matching; child spawns
 resolve PATH from the child environment and strip runner variables; fixture,
-path and temp-dir helpers share traversal and symlink checks.
+path and temp-dir helpers share traversal and symlink checks. Performance work
+caches per-test source lines, lists ordinary suites from the scanner index,
+and batches wrapper symlinks: measured `list` dropped from about 402 ms to
+21 ms, 1000-failure source lookup from about 1.28 s to 0.73 s, and 300-sibling
+wrap from about 2.18 s to 0.39 s (shared VM, noisy wall clock). Final-artifact
+caching and cache eviction remain open.
 
 ## Agent evaluation
 
