@@ -64,7 +64,10 @@ automatically; no `main` is needed.
 - `import process;` adds `t.command` (exit zero by default) for child processes.
   Suites named `process.goose` or `testing.goose` and sibling files with those
   names work with short imports.
-- `t.fixture` and `t.temp_dir` provide test directories.
+- `t.fixture` and `t.temp_dir` provide test directories. Child processes do not
+  inherit `GOOSE_TEST_*` or `GT_*` runner variables by default.
+- `t.command` reads bare program names from the child environment's `PATH`.
+  `ProcessOptions` supports `NAME` to unset a variable and caps `limit` at 16 MiB.
 - `t.raw_args()` returns the suite arguments after `--`.
 
 Every test receives `t: Test&`. Use framework assertions so strict mode can count each check.
@@ -82,10 +85,16 @@ goose-test regress tests/agent.goose --filter agent::test_upper \
   --binary app ./upper /bin/cat --check "bytes_equal:$line"
 ```
 
-The good implementation must pass. The bad implementation must run the same
-case IDs and fail only at that assertion. A timeout, setup error, unrelated
-assertion or a passing bad implementation fails the command. History is untouched.
-Use independent inputs and deterministic setup for both runs.
+The good implementation must pass every trial. The bad implementation must run
+the same case IDs and fail only at that assertion in every trial. Regress rejects
+identical or byte-identical binaries, snapshots both executables to private
+copies, and runs each trial in a fresh working directory with an ABBA order
+(`--repeat N`, default 2). It rejects a proof if either binary, the built test
+artifact, or the suite files change during the trials. A timeout (`--timeout SECONDS`),
+setup error, unrelated assertion or passing bad implementation fails the command.
+History is untouched. The confirmation lists both SHA-256 hashes and failed-case
+counts. Generated properties compare by function name after case labels are
+normalized.
 
 ## Configuration
 
