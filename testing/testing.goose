@@ -818,6 +818,11 @@ fn generated<Body>(t, n: i64) {
 fn property_rng(seed: i64, index: i64) -> rng {
     return rng { s: ((seed as u64) * 11400714819323198485) ^ (index as u64) ^ (0x1e3779b97f4a7c15) };
 }
+fn random_inclusive(r: rng&, low: i64, high: i64) -> i64 {
+    let span = (high as u64) - (low as u64) + 1;
+    if span == 0 { return rand_u64(r) as i64; }
+    return ((low as u64) + rand_u64(r) % span) as i64;
+}
 fn property<Body>(t, n: i64) {
     t.generated(n) { i =>
         var r = rng { s: ((t.seed as u64) * 11400714819323198485) ^ (i as u64) ^ 0x1e3779b97f4a7c15 };
@@ -830,8 +835,8 @@ fn property_pair<Body>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i
     if a_low > a_high || b_low > b_high { t.fail_raw("expected valid property ranges", file, line); }
     t.generated(n) { i =>
         let r = property_rng(t.seed, i);
-        let a = a_low + (rand_u64(r) % ((a_high - a_low + 1) as u64)) as i64;
-        let b = b_low + (rand_u64(r) % ((b_high - b_low + 1) as u64)) as i64;
+        let a = random_inclusive(r, a_low, a_high);
+        let b = random_inclusive(r, b_low, b_high);
         t.context("a", a) { t.context("b", b) { Body(a, b); }; };
     };
 }
@@ -887,21 +892,17 @@ fn integer_property<Accept>(t, n: i64, upper: i64, file: u8[:] = src_file(), lin
 }
 fn boundary_ints(low: i64, high: i64) -> i64[>..] {
     if low > high { return []; }
-    var out:        i64[>..] = [];
-    var candidates: i64[6]   = [low, low + 1, -1, 0, 1, high];
-    for value in candidates {
+    var raw: i64[>..] = [];
+    raw.push(low);
+    if low < high { raw.push(low + 1); }
+    raw.push(-1); raw.push(0); raw.push(1); raw.push(high);
+    if high > low { raw.push(high - 1); }
+    var out: i64[>..] = [];
+    for value in raw {
         if value < low || value > high { continue; }
         var seen = false;
         for previous in out { if previous == value { seen = true; break; } }
         if !seen { out.push(value); }
-    }
-    if high > low {
-        let near = high - 1;
-        if near >= low {
-            var seen = false;
-            for previous in out { if previous == near { seen = true; break; } }
-            if !seen { out.push(near); }
-        }
     }
     sort(out);
     return out;
@@ -922,16 +923,20 @@ fn check_int_range<Accept>(t, n: i64, low: i64, high: i64, budget: i64 = 4096, f
     if budget < 0 { t.fail_raw("invalid shrink budget", file, line); }
     t.generated(n) { i =>
         let r = property_rng(t.seed, i);
-        let value = low + (rand_u64(r) % ((high - low + 1) as u64)) as i64;
+        let value = random_inclusive(r, low, high);
         record(t);
         if !Accept(value) {
             var best = value;
             var changed = true;
-            if value - low <= budget {
+            let distance = (value as u64) - (low as u64);
+            if distance <= budget as u64 {
                 // Exhaustive scan inside the budget guarantees the smallest
                 // failing value in [low, value], including non-monotone predicates.
-                for candidate in low..value + 1 {
+                var candidate = low;
+                while candidate <= value {
                     if !Accept(candidate) { best = candidate; break; }
+                    if candidate == value { break; }
+                    candidate++;
                 }
                 changed = false;
             }
@@ -939,7 +944,8 @@ fn check_int_range<Accept>(t, n: i64, low: i64, high: i64, budget: i64 = 4096, f
                 changed = false;
                 if best != low && !Accept(low) { best = low; changed = true; continue; }
                 if best > low {
-                    var delta = (best - low) / 2;
+                    let span = (best as u64) - (low as u64);
+                    var delta = (span / 2) as i64;
                     if delta < 1 { delta = 1; }
                     let candidate = best - delta;
                     if !Accept(candidate) { best = candidate; changed = true; }
@@ -958,22 +964,27 @@ fn check_int_pair<Accept>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high
     if budget < 0 { t.fail_raw("invalid shrink budget", file, line); }
     t.generated(n) { i =>
         let r = property_rng(t.seed, i);
-        let a = a_low + (rand_u64(r) % ((a_high - a_low + 1) as u64)) as i64;
-        let b = b_low + (rand_u64(r) % ((b_high - b_low + 1) as u64)) as i64;
+        let a = random_inclusive(r, a_low, a_high);
+        let b = random_inclusive(r, b_low, b_high);
         record(t);
         if !Accept(a, b) {
             var best_a = a; var best_b = b;
-            let a_span = a_high - a_low;
-            let b_span = b_high - b_low;
-            if a_span <= budget && b_span <= budget && a_span + 1 <= budget / (b_span + 1) {
+            let a_span = (a_high as u64) - (a_low as u64);
+            let b_span = (b_high as u64) - (b_low as u64);
+            if a_span <= budget as u64 && b_span <= budget as u64 && a_span + 1 <= (budget as u64) / (b_span + 1) {
                 var found = false;
-                for candidate_a in a_low..a_high + 1 {
-                    if found { break; }
-                    for candidate_b in b_low..b_high + 1 {
+                var candidate_a = a_low;
+                while !found && candidate_a <= a_high {
+                    var candidate_b = b_low;
+                    while candidate_b <= b_high {
                         if !Accept(candidate_a, candidate_b) {
                             best_a = candidate_a; best_b = candidate_b; found = true; break;
                         }
+                        if candidate_b == b_high { break; }
+                        candidate_b++;
                     }
+                    if candidate_a == a_high { break; }
+                    candidate_a++;
                 }
             } else {
                 var changed = true;
@@ -981,14 +992,16 @@ fn check_int_pair<Accept>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high
                     changed = false;
                     if best_a != a_low && !Accept(a_low, best_b) { best_a = a_low; changed = true; continue; }
                     if best_a > a_low {
-                        var delta = (best_a - a_low) / 2;
+                        let span = (best_a as u64) - (a_low as u64);
+                        var delta = (span / 2) as i64;
                         if delta < 1 { delta = 1; }
                         let candidate = best_a - delta;
                         if !Accept(candidate, best_b) { best_a = candidate; changed = true; continue; }
                     }
                     if best_b != b_low && !Accept(best_a, b_low) { best_b = b_low; changed = true; continue; }
                     if best_b > b_low {
-                        var delta = (best_b - b_low) / 2;
+                        let span = (best_b as u64) - (b_low as u64);
+                        var delta = (span / 2) as i64;
                         if delta < 1 { delta = 1; }
                         let candidate = best_b - delta;
                         if !Accept(best_a, candidate) { best_b = candidate; changed = true; }

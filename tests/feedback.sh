@@ -127,6 +127,9 @@ must_grep M6_env '[debug] 6 passed, 0 failed, 0 skipped'
 must_grep M6_env '[native] 6 passed, 0 failed, 0 skipped'
 run_status sandbox_options 0 ./goose-test run tests/feedback/sandbox.goose --native --quiet
 must_grep sandbox_options '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=6'
+run_status range_edges 0 ./goose-test run tests/feedback/range_edges.goose --native --quiet
+must_grep range_edges '11 passed, 0 failed, 0 skipped; 20 iterations; functions=5, assertions=20'
+must_not_grep range_edges 'division by zero'
 
 # M7: t.expect failures show argv, cwd, env mode, stdout/stderr, bounded tail
 # with explicit omitted-byte marker, and preserved scratch with --keep-failed.
