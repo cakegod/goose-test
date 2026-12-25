@@ -61,7 +61,9 @@ Built-in helpers that validate their arguments (for example `cases(0)`,
 `property_bytes`, `named("")`, `write_fixture`, process `expect` and `reject`)
 report the suite line that called them.
 `t.context(key, value) { ... };` adds context on failure. `done_row()` exits
-through nested contexts. `row_return` is the compatibility spelling. Use
+through nested contexts. `row_return` is the compatibility spelling.
+`t.preserve(path) { ... };` still compares the file when the block exits through
+`row_return()`. Use
 `check_bytes` for byte shrinking (`check_string` is an alias).
 
 ## Files and processes

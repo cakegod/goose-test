@@ -144,8 +144,12 @@ fn invoke_in(dir, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOp
 fn preserve<Body>(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
     var before: u8[>..] = [];
     if !read_file(path, before) { t.fail(str("cannot read file: ", path), file, line); }
-    Body();
-    t.file_equal(path, before, "", file, line);
+    // Catch a non-local row_return in a nested execute boundary so the file
+    // comparison still runs, then propagate the early exit to the caller.
+    let message = execute(t, false) { Body(); };
+    if message.len == 0 || t.row_done { t.file_equal(path, before, "", file, line); }
+    if message.len > 0 { return message from execute; }
+    if t.row_done { return "" from execute; }
 }
 fn link_file(dir, source: u8[:], dest: u8[:], symbolic: bool, file: u8[:] = src_file(), line: i64 = src_line()) {
     let paths: (const u8[:])[2] = [source, dest]; for path in paths {
