@@ -107,9 +107,9 @@ done
 
 # M4, M5, m3: typed assertions, fixture helpers in testing and arbitrary links.
 run_status M4_M5_assertions 0 ./goose-test run tests/feedback/assertions.goose --native --quiet
-must_grep M4_M5_assertions '2 passed, 0 failed, 0 skipped; 0 iterations; functions=2, assertions=19'
+must_grep M4_M5_assertions '2 passed, 0 failed, 0 skipped; 0 iterations; functions=2, assertions=17'
 run_status M4_M5_fixtures 0 ./goose-test run tests/feedback/fixtures.goose --native --quiet
-must_grep M4_M5_fixtures '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=13'
+must_grep M4_M5_fixtures '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=12'
 run_status M4_m3_contains_fail 1 ./goose-test run tests/feedback/assertions_fail.goose --debug --filter test_contains_item --quiet
 must_grep M4_m3_contains_fail 'assertions_fail.goose:3: failure: expected collection to contain 3, got [1, 2] [item reason]'
 run_status M4_m3_same_items_fail 1 ./goose-test run tests/feedback/assertions_fail.goose --debug --filter test_same_items --quiet
@@ -120,13 +120,12 @@ run_status m3_same_file_fail 1 ./goose-test run tests/feedback/assertions_fail.g
 must_grep m3_same_file_fail 'assertions_fail.goose:10: failure: expected same file: '
 must_grep m3_same_file_fail 'have different device/inode [identity reason]'
 
-# M6: environment overlays ambient env; clear_environment replaces; legacy
-# command() keeps replace semantics.
+# M6: environment overlays ambient env; clear_environment replaces it.
 run_status M6_env 0 env GT_BASE=kept ./goose-test verify tests/feedback/env.goose --jobs 2 --quiet
 must_grep M6_env '[debug] 6 passed, 0 failed, 0 skipped'
 must_grep M6_env '[native] 6 passed, 0 failed, 0 skipped'
 run_status sandbox_options 0 ./goose-test run tests/feedback/sandbox.goose --native --quiet
-must_grep sandbox_options '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=6'
+must_grep sandbox_options '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=9'
 run_status range_edges 0 ./goose-test run tests/feedback/range_edges.goose --native --quiet
 must_grep range_edges '11 passed, 0 failed, 0 skipped; 20 iterations; functions=5, assertions=20'
 must_not_grep range_edges 'division by zero'
@@ -269,15 +268,15 @@ must_grep M12_fail 'FAILED: skipped/pending outcomes are not allowed by --fail-o
 run_status M17_roots 0 env GOOSE_TEST_SAMPLE_ROOTS=$'/tmp/sample-a\n/tmp/sample-b' ./goose-test run tests/feedback/env_gate.goose --native --quiet
 must_grep M17_roots '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
 
-# M13: fixture_path/repo_root and runtime embed_fixture helpers. Goose only
+# M13: fixture_path/repo_root and runtime read_fixture helpers. Goose only
 # accepts embed_file with a string literal (demonstrated in the docs).
 run_status M13_fixtures 0 ./goose-test run tests/feedback/fixtures.goose --native --quiet
-must_grep M13_fixtures '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=13'
+must_grep M13_fixtures '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=12'
 
 # M15: deterministic seed in failures, minimal non-monotone and multi-variable
 # counterexamples, boundary/pair/string/byte helpers.
 run_status M15_properties 0 ./goose-test run tests/feedback/properties.goose --native --quiet --seed 9
-must_grep M15_properties '6 passed, 0 failed, 0 skipped; 30 iterations; functions=1, assertions=33'
+must_grep M15_properties '6 passed, 0 failed, 0 skipped; 30 iterations; functions=1, assertions=32'
 must_grep M15_properties 'seed=9'
 run_status M15_shrink 1 ./goose-test run tests/feedback/shrink_fail.goose --native --seed 1 --quiet
 must_grep M15_shrink 'FAIL shrink_fail::test_int_range[seed=1,case=0]: shrink_fail.goose:3: --seed 1 --case 0: counterexample 13, shrunk to 1 (range 0..20)'
@@ -306,7 +305,7 @@ must_grep L1_locations 'locations.goose:29: failure: cannot start or capture /de
 must_grep L1_locations 'locations.goose:32: failure: expected empty value, got out'
 must_grep L1_locations 'locations.goose:36: failure: sandbox already sets cwd'
 must_grep L1_locations 'locations.goose:41: failure: duplicate case id: dup'
-must_grep L1_locations '1 passed, 12 failed, 0 skipped; 1 iterations; functions=12, assertions=9'
+must_grep L1_locations '1 passed, 12 failed, 0 skipped; 1 iterations; functions=12, assertions=7'
 must_not_grep L1_locations 'testing/testing.goose:'
 must_not_grep L1_locations 'process/process.goose:'
 
@@ -373,7 +372,7 @@ for suite in process testing foo; do
     must_grep "R3_short_$suite" '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
 done
 run_status R2_preserve_return 1 ./goose-test run tests/feedback/preserve_return.goose --native --quiet
-must_grep R2_preserve_return 'FAIL preserve_return::test_preserve_row_return_modified[modified]: preserve_return.goose:9:'
+must_grep R2_preserve_return 'FAIL preserve_return::test_preserve_done_row_modified[modified]: preserve_return.goose:9:'
 must_grep R2_preserve_return 'first difference at byte 0'
 must_grep R2_preserve_return '1 passed, 1 failed, 0 skipped; 2 iterations; functions=2, assertions=2'
 run_status R1_verify_approve 0 ./goose-test verify tests/feedback/snapshot.goose --approve --quiet
@@ -432,13 +431,13 @@ must_grep m2_update 'first difference at byte 0 (expected 10 bytes, got 14)'
 must_grep_count m2_update 'SNAPSHOT UPDATED' 1
 
 # m4: approved early row exit; bare return still fails and names the row.
-run_status m4_row_return 1 ./goose-test run tests/feedback/row_return.goose --native
-must_grep m4_row_return 'PASS row_return::test_early[has%20space]'
-must_grep m4_row_return "FAIL row_return::test_bare: incomplete callback: bare return escaped row 'early exit'; use t.row_return() or t.skip()"
-run_status nested 0 ./goose-test verify tests/feedback/row_return.goose --filter nested --strict
+run_status m4_done_row 1 ./goose-test run tests/feedback/done_row.goose --native
+must_grep m4_done_row 'PASS done_row::test_early[has%20space]'
+must_grep m4_done_row "FAIL done_row::test_bare: incomplete callback: bare return escaped row 'early exit'; use t.done_row() or t.skip()"
+run_status nested 0 ./goose-test verify tests/feedback/done_row.goose --filter nested --strict
 must_grep_count nested '1 passed, 0 failed' 2
-must_grep m4_row_return '2 passed, 1 failed, 0 skipped'
-run_status m4_early 0 ./goose-test run tests/feedback/row_return.goose --native --quiet --filter test_early
+must_grep m4_done_row '2 passed, 1 failed, 0 skipped'
+run_status m4_early 0 ./goose-test run tests/feedback/done_row.goose --native --quiet --filter test_early
 must_grep m4_early '1 passed, 0 failed, 0 skipped'
 
 # m5, m6: benchmark fixtures compile, benchmark tool exists, verify-many and
@@ -480,10 +479,10 @@ grep -Fq '<testcase name="xfail_edges::test_xf_skip"><skipped type="skip" messag
 grep -Fq '<testcase name="xfail_edges::test_xf_pending"><skipped type="pending" message="pending inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges did not keep pending'
 must_line_count xfail_edges_json "$out/xfail_edges.jsonl" 5
 run_status bare_second 1 ./goose-test run tests/feedback/row_edges.goose --native --quiet --filter bare_second
-must_grep bare_second "incomplete callback: bare return escaped row 'second'; use t.row_return() or t.skip()"
+must_grep bare_second "incomplete callback: bare return escaped row 'second'; use t.done_row() or t.skip()"
 must_not_grep bare_second 'firstsecond'
 run_status bare_numeric 1 ./goose-test run tests/feedback/row_edges.goose --native --quiet --filter bare_numeric
-must_grep bare_numeric "incomplete callback: bare return escaped row '1'; use t.row_return() or t.skip()"
+must_grep bare_numeric "incomplete callback: bare return escaped row '1'; use t.done_row() or t.skip()"
 must_not_grep bare_numeric "escaped row '01'"
 run_status expect_skip 0 ./goose-test run tests/feedback/expect_skip.goose --native --quiet
 must_grep expect_skip '2 passed, 0 failed, 1 skipped; 4 iterations; functions=2, assertions=2, pending=1'

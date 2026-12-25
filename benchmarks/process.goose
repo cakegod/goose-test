@@ -9,7 +9,7 @@ fn main() {
     let start = clock_ns();
     let message = execute(t) {
         for i in 100 {
-            let status, out, err = t.command(["/bin/true"], "", "", 1000, limit);
+            let status, out, err = t.run(["/bin/true"], ProcessOptions { timeout_ms: 1000, limit: limit });
             if status != 0 || out.len != 0 || err.len != 0 { t.fail("unexpected output"); }
         }
     };

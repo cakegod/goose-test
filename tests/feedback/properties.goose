@@ -12,6 +12,5 @@ fn test_properties(t: Test&) {
     t.check_int_range(5, 0, 20) { n => n >= 0 && n <= 20 };
     t.check_int_pair(5, 0, 5, 0, 5) { a, b => a >= 0 && b >= 0 };
     t.check_shrink(5, 10, shrink_toward_zero) { n => n >= 0 };
-    t.check_string("abc") { s => s.len >= 0 };
     t.check_bytes("abc") { s => s.len >= 0 };
 }

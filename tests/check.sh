@@ -56,7 +56,7 @@ grep -q 'expected a relative fixture path' "$out/commands"
 grep -q 'output exceeded 1024 bytes' "$out/commands"
 grep -q 'timed out after 30 ms' "$out/commands"
 grep -q 'cannot write fixture: parent/escape' "$out/commands"
-grep -q 'unexpected file: extra' "$out/commands"
+grep -q 'expected 0 entries' "$out/commands"
 ./goose-test --version | grep -q 'v2026.6'
 for cmd in run list check verify verify-many; do
     ./goose-test "$cmd" --help >"$out/help"

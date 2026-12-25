@@ -44,8 +44,9 @@ grep -Fq 't.equal(17, 18);' log
 (
 cd "$project"
 cat >tests/plain.goose <<'GOOSE'
-fn test_one() { assert(1 == 1); }
-fn test_one_more() { assert(2 == 2); }
+import testing;
+fn test_one(t: Test&) { t.equal(1, 1); }
+fn test_one_more(t: Test&) { t.equal(2, 2); }
 GOOSE
 bin=$("$runner" build tests/plain.goose)
 "$bin" --list --format json >manifest
@@ -97,10 +98,11 @@ grep -q 'aggregate: 1 passed' log
 cd "$project"
 cat >tests/fault.goose <<'GOOSE'
 import os;
-fn test_exit() { exit(0); }
-fn test_assert() { assert(false); }
-fn test_spin() { while clock_ns() > 0 {} }
-fn test_ok() { assert(true); }
+import testing;
+fn test_exit(t: Test&) { exit(0); }
+fn test_assert(t: Test&) { assert(false); }
+fn test_spin(t: Test&) { while clock_ns() > 0 {} }
+fn test_ok(t: Test&) { t.truth(true); }
 GOOSE
 rc=0
 "$runner" fault --isolation process --jobs 2 --timeout 1 --json results --junit report >log || rc=$?
@@ -128,7 +130,8 @@ cd "$project"
 printf '\nplain::test_one\n' >.cache/goose/history/tests/plain.goose.failed
 "$runner" plain --both --failed >log
 grep -q 'aggregate: 2 passed' log
-if "$runner" plain --strict >log; then exit 1; fi
+printf 'import testing;\nfn test_empty(t: Test&) {}\n' >tests/empty.goose
+if "$runner" empty --strict >log; then exit 1; fi
 grep -q 'no assertions' log
 "$runner" --help | grep -q -- '--isolation'
 )

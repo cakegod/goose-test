@@ -1,7 +1,7 @@
 import testing from "../../testing";
 import process from "../../process";
 // M6: ProcessOptions.environment overlays the ambient environment by default;
-// clear_environment replaces it; legacy command() keeps replace semantics.
+// clear_environment replaces it.
 fn test_overlay(t: Test&) {
     let out, _ = t.expect(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""],
         ProcessOptions { environment: ["GT_OVERLAY=yes"] });
@@ -12,16 +12,16 @@ fn test_replace(t: Test&) {
         ProcessOptions { environment: ["GT_OVERLAY=only"], clear_environment: true });
     t.equal(out, "only|");
 }
-fn test_legacy_command_replace(t: Test&) {
-    let code, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""],
-        "", "", 10000, 65536, ["GT_OVERLAY=old"]);
+fn test_run_replace(t: Test&) {
+    let code, out, _ = t.run(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""],
+        ProcessOptions { environment: ["GT_OVERLAY=old"], clear_environment: true });
     t.equal(code, 0);
     t.equal(out, "old|");
 }
 fn test_empty_replace(t: Test&) {
     let out, _ = t.expect(["/usr/bin/printenv", "GT_BASE"], ProcessOptions { clear_environment: true }, 1);
     t.empty(out);
-    let code, value, _ = t.command(["/usr/bin/printenv", "GT_BASE"]);
+    let code, value, _ = t.run(["/usr/bin/printenv", "GT_BASE"]);
     t.equal(code, 0);
     t.equal(value, "kept\n");
 }

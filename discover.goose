@@ -138,7 +138,7 @@ fn main() {
                     else if tok == "." && receiver.len > 0 && previous == receiver && !is_generic {
                         var next = i;
                         let member = token(src, next);
-                        if token(src, next) == "(" && find(" fail fail_raw truth equal not_equal skip contains excludes empty nonempty starts_with ends_with approx json_equal bytes_equal file_equal same_file snapshot pending xfail row_return done_row context contains_item excludes_item same_items same_set less greater in_range expect_entries expect_assertions expect_cases record is_some is_none require_some is_false sorted unique same_multiset file_exists dir_exists exists absent sandbox temp_dir fixture make_fixture_dir fixture_path read_fixture copy_fixture write_fixture binary named named_id each cases generated ", str(" ", member, " ")) >= 0 {
+                        if token(src, next) == "(" && find(" fail fail_raw truth equal not_equal skip contains excludes empty nonempty starts_with ends_with approx json_equal bytes_equal file_equal same_file snapshot pending xfail done_row context contains_item excludes_item same_items same_set less greater in_range expect_entries expect_assertions expect_cases record is_some is_none require_some is_false sorted unique same_multiset file_exists dir_exists exists absent sandbox temp_dir fixture make_fixture_dir fixture_path read_fixture copy_fixture write_fixture binary named named_id each each_named cases cases_prefixed generated ", str(" ", member, " ")) >= 0 {
                             boundary.clear(); boundary.append(member);
                         }
                     }
@@ -155,9 +155,7 @@ fn main() {
             found.push(f);
             for c in src[offset..i] { if c == '\n' { line++; } } offset = i;
             format(names, "if id==", n, " {return \"", a[2], "::", f, " (", a[1], ":", line, ")\";}\n");
-            var peek = i;
-            let plain = token(src, peek) == "(" && token(src, peek) == ")";
-            format(calls, "if id==", n, " {", f, if plain { "();" } else { "(t);" }, "return;}\n"); n++;
+            format(calls, "if id==", n, " {", f, "(t);return;}\n"); n++;
         }
     }
     if n == 0 { abort("no test_ functions"); }

@@ -5,7 +5,7 @@ See [runner options](README.md) or `goose-test COMMAND --help`. The
 
 ## Check a value
 
-Pass actual first, expected second, then an optional reason. Prefer
+Pass actual first and expected second. Optional arguments follow in the order reason, file, line. Prefer
 `t.equal(count, 105, "item classes")` over a manual failure guard followed by
 another assertion. `t.fail` only records a check if reached; use `t.truth(ok)`
 for a positive check even if zero assertions are otherwise allowed.
@@ -31,19 +31,20 @@ import testing;
 import process;
 
 fn test_upper(t: Test&) {
-    t.each(["A", "B"]) { text => t.nonempty(text); };
-    let input = t.fixture("data/input", "hello");
-    let out, _ = t.expect([t.binary("app"), input]);
-    t.equal(out, "HELLO\n");
+    t.each([["a", "A"], ["a 2!", "A 2!"], ["", ""]]) { row =>
+        let input = t.fixture("input", row[0]);
+        let out, err = t.expect([t.binary("app"), input]);
+        t.bytes_equal(out, row[1]);
+        t.empty(err);
+    };
 }
 ```
 
-`t.each(values)` uses numbered rows just like `cases` (`each_case` remains
-compatible). `t.fixture(relative, data)` and `t.temp_dir(relative)` share the
+`t.each(values)` uses numbered rows just like `cases`. `t.fixture(relative, data)` and `t.temp_dir(relative)` share the
 per-test directory. Use explicit roots or `sandbox()` for fresh state per row.
 `t.read_fixture(relative)` defaults to the suite directory unless `fixtures=`
 is configured. `t.binary("app")` resolves `binary.app=` or `GOOSE_TEST_BINARY_app`;
-it does not build the application. See [project mode](README.md#configuration).
+it does not build the application. For compile-time inclusion use Goose’s `embed_file` with a literal path. See [project mode](README.md#configuration).
 
 ## Share assertions
 
@@ -61,18 +62,15 @@ Built-in helpers that validate their arguments (for example `cases(0)`,
 `property_bytes`, `named("")`, `write_fixture`, process `expect` and `reject`)
 report the suite line that called them.
 `t.context(key, value) { ... };` adds context on failure. `done_row()` exits
-through nested contexts. `row_return` is the compatibility spelling.
-`t.preserve(path) { ... };` still compares the file when the block exits through
-`row_return()`. Use
-`check_bytes` for byte shrinking (`check_string` is an alias).
+through nested contexts. `t.preserve(path) { ... };` still compares the file when the block exits through
+`done_row()`. Use
+`check_bytes` for byte shrinking.
 
 ## Files and processes
 
 Prefer `sandbox`, `fixture`, `make_fixture_dir`, `read_fixture`, `entry_names`,
-`file_exists`, `dir_exists`, `exists`, `absent` and `file_equal`. `entries`
-returns raw directory data; `entry_names` returns NUL-separated names and
+`file_exists`, `dir_exists`, `exists`, `absent` and `file_equal`. `entry_names` returns NUL-separated names and
 preserves names containing newlines.
-`embed_fixture` is a runtime compatibility alias, not `embed_file`.
 
 With `import process`, use:
 
@@ -80,17 +78,20 @@ With `import process`, use:
 let status, stdout, stderr = t.run(argv, opts);
 let out, err = t.expect(["/bin/true"]);
 let text, warnings = t.expect(argv, opts, 0, "catalog export");
-t.reject(argv, "invalid option", 1, opts);
+t.reject(argv, "invalid option", opts, 1);
 ```
 
 `run` returns status without asserting it. `expect` checks a normal exit;
-`reject` also checks for empty stdout and a diagnostic in stderr. `command`
-is a compatibility API with legacy 128+signal encoding; `command` and
-`capture` replace the environment when you supply entries, while `run`,
-`expect`, `reject` and `Sandbox.invoke_in` use `ProcessOptions`.
+`reject` also checks for empty stdout and a diagnostic in stderr.
+The same three methods work on the directory passed to `in_sandbox`.
+Use `t.write_fixture(root, relative, data)` for an explicit directory.
+Setup operations do not count as assertions. Each `expect` or `reject` counts once.
+`run` and `expect` take an optional `ProcessOptions` after argv. For `reject`
+it follows the required stderr fragment. Both checked calls accept expected
+exit code, reason, file and line after options. Default exits are 0 and 1.
+`run` returns -2 for timeout, -3 for output overflow and -128-signal for signals.
 `ProcessOptions` inherits by default and overlays supplied entries.
-`Captured.code` from `invoke_in` uses the signed status of `run`
-(`-128-signal` when a child is terminated by a signal). `clear_environment: true`
+`clear_environment: true`
 replaces the environment, even with no entries. Diagnostics show variable names,
 not their values; argv and captured output can still contain sensitive text.
 Use `--keep-failed` to retain failed scratch directories.

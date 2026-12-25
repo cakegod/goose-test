@@ -55,8 +55,7 @@ automatically; no `main` is needed.
 - `t.raw_args()` returns the suite arguments after `--`; `t.first_raw_arg()`
   returns the first one or an empty string.
 
-A plain `fn test_x() { assert(true); }` also runs, but built-in asserts are not
-counted by `--strict`.
+Every test receives `t: Test&`. Use framework assertions so strict mode can count each check.
 
 ## Configuration
 

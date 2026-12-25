@@ -3,7 +3,7 @@ import process from "../../process";
 import dictionary;
 fn fixtures<T>(t: T&) {
     let root = t.sandbox();
-    let path = t.fixture(root, "value", "data");
+    let path = t.write_fixture(root, "value", "data");
     t.dir_exists(root);
     t.file_exists(path);
     let out, err = t.expect(["/bin/true"]);

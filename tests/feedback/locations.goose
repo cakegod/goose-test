@@ -31,9 +31,9 @@ fn test_process_line(t: Test&) {
 fn test_reject_line(t: Test&) {
     t.reject(["/bin/sh", "-c", "printf out; exit 1"], "boom");
 }
-fn test_invoke_in_line(t: Test&) {
+fn test_run_line(t: Test&) {
     t.in_sandbox() { dir =>
-        dir.invoke_in(["/bin/true"], ProcessOptions { cwd: "/" });
+        dir.run(["/bin/true"], ProcessOptions { cwd: "/" });
     };
 }
 fn test_named_id_line(t: Test&) {

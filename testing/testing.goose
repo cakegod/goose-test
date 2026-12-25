@@ -57,11 +57,11 @@ fn execute<Body>(t: Test&, finalize: bool = true) -> u8[>..] {
             if t.checks > 0 { t.checks--; }
             let current = t.current_label[t.current_start..];
             if current.len > 0 {
-                return str("incomplete callback: bare return escaped row '", current, "'; use t.row_return() or t.skip()");
+                return str("incomplete callback: bare return escaped row '", current, "'; use t.done_row() or t.skip()");
             }
-            return str("incomplete case ", t.iteration, ": bare return escaped callback; use t.row_return() or t.skip()");
+            return str("incomplete case ", t.iteration, ": bare return escaped callback; use t.done_row() or t.skip()");
         }
-        return "incomplete callback: bare return escaped callback; use t.row_return() or t.skip()";
+        return "incomplete callback: bare return escaped callback; use t.done_row() or t.skip()";
     }
     if t.iteration < 0 && t.selected < 0 && t.row_filter.len == 0 && t.retry.len == 0 && !t.failed && !t.pending_outcome {
         if t.expected_cases >= 0 && t.checks != t.expected_cases { return str("expected ", t.expected_cases, " cases, got ", t.checks); }
@@ -162,7 +162,6 @@ fn done_row(t, file: u8[:] = src_file(), line: i64 = src_line()) {
     t.row_done = true;
     return "" from execute;
 }
-fn row_return(t, file: u8[:] = src_file(), line: i64 = src_line()) { t.done_row(file, line); }
 fn pending(t, reason: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
     if reason.len == 0 { t.fail_raw("missing pending reason", file, line); }
     t.pending_outcome = true;
@@ -195,53 +194,41 @@ fn expect_cases(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
 fn equal(t, actual, expected, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if actual != expected { fail_raw(t, str("expected ", show(expected), ", got ", show(actual), note(reason)), file, line); }
 }
-fn equal(t, actual, expected, file: u8[:], line: i64) { t.equal(actual, expected, "", file, line); }
 fn not_equal(t, actual, expected, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if actual == expected { fail_raw(t, str("unexpected equality: both are ", show(actual), note(reason)), file, line); }
 }
-fn not_equal(t, actual, expected, file: u8[:], line: i64) { t.not_equal(actual, expected, "", file, line); }
 fn truth(t, ok: bool, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if !ok { fail_raw(t, str("expected true, got false", note(reason)), file, line); }
 }
-fn truth(t, ok: bool, file: u8[:], line: i64) { t.truth(ok, "", file, line); }
 fn contains(t, text: u8[:], part: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if find(text, part) < 0 { fail_raw(t, str("expected to contain ", show(part), " in ", show(text), note(reason)), file, line); }
 }
-fn contains(t, text: u8[:], part: u8[:], file: u8[:], line: i64) { t.contains(text, part, "", file, line); }
 fn excludes(t, text: u8[:], part: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if find(text, part) >= 0 { fail_raw(t, str("expected not to contain ", show(part), " in ", show(text), note(reason)), file, line); }
 }
-fn excludes(t, text: u8[:], part: u8[:], file: u8[:], line: i64) { t.excludes(text, part, "", file, line); }
 fn empty(t, value, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if value.len != 0 { fail_raw(t, str("expected empty value, got ", show(value), note(reason)), file, line); }
 }
-fn empty(t, value, file: u8[:], line: i64) { t.empty(value, "", file, line); }
 fn nonempty(t, value, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if value.len == 0 { fail_raw(t, str("expected nonempty value", note(reason)), file, line); }
 }
-fn nonempty(t, value, file: u8[:], line: i64) { t.nonempty(value, "", file, line); }
 fn starts_with(t, value: u8[:], part: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if !starts_with(value, part) { fail_raw(t, str("expected prefix ", show(part), ", got ", show(value), note(reason)), file, line); }
 }
-fn starts_with(t, value: u8[:], part: u8[:], file: u8[:], line: i64) { t.starts_with(value, part, "", file, line); }
 fn ends_with(t, value: u8[:], part: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if !ends_with(value, part) { fail_raw(t, str("expected suffix ", show(part), ", got ", show(value), note(reason)), file, line); }
 }
-fn ends_with(t, value: u8[:], part: u8[:], file: u8[:], line: i64) { t.ends_with(value, part, "", file, line); }
 fn approx(t, actual: f64, expected: f64, tolerance: f64, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if !(tolerance >= 0.0 && tolerance <= 1.7976931348623157e308 && abs(actual - expected) <= tolerance) {
         fail_raw(t, str("expected ", expected, " +/- ", tolerance, ", got ", actual, note(reason)), file, line);
     }
 }
-fn approx(t, actual: f64, expected: f64, tolerance: f64, file: u8[:], line: i64) { t.approx(actual, expected, tolerance, "", file, line); }
 fn exists(t, path: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if !file_exists(path) && !is_dir(path) { fail_raw(t, str("expected path to exist: ", path, note(reason)), file, line); }
 }
-fn exists(t, path: u8[:], file: u8[:], line: i64) { t.exists(path, "", file, line); }
 fn absent(t, path: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if file_exists(path) || is_dir(path) { fail_raw(t, str("expected path to be absent: ", path, note(reason)), file, line); }
 }
-fn absent(t, path: u8[:], file: u8[:], line: i64) { t.absent(path, "", file, line); }
 fn snapshot(t, actual: u8[:], path: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     var expected: u8[>..] = [];
     var approve:  u8[>..] = [];
@@ -264,7 +251,6 @@ fn snapshot(t, actual: u8[:], path: u8[:], reason: u8[:] = "", file: u8[:] = src
     }
     fail_raw(t, difference, file, line);
 }
-fn snapshot(t, actual: u8[:], path: u8[:], file: u8[:], line: i64) { t.snapshot(actual, path, "", file, line); }
 fn hex_window(bytes: u8[:], offset: i64) -> u8[>..] {
     let digits = "0123456789abcdef";
     var result: u8[>..] = [];
@@ -293,13 +279,7 @@ fn file_equal(t, path: u8[:], expected: u8[:], reason: u8[:] = "", file: u8[:] =
     if !read_file(path, actual) { fail_raw(t, str("cannot read file: ", path, note(reason)), file, line); return; }
     compare_bytes(t, actual, expected, path, file, line, reason);
 }
-fn file_equal(t, path: u8[:], expected: u8[:], file: u8[:], line: i64) { t.file_equal(path, expected, "", file, line); }
-fn unchanged(t, path: u8[:], expected: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
-    t.file_equal(path, expected, reason, file, line);
-}
-fn unchanged(t, path: u8[:], expected: u8[:], file: u8[:], line: i64) { t.file_equal(path, expected, "", file, line); }
 fn bytes_equal(t, actual: u8[:], expected: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t); compare_bytes(t, actual, expected, "bytes", file, line, reason); }
-fn bytes_equal(t, actual: u8[:], expected: u8[:], file: u8[:], line: i64) { t.bytes_equal(actual, expected, "", file, line); }
 
 // Typed collection, order and range assertions. Failures identify the item or
 // position that differed instead of only printing a boolean.
@@ -307,18 +287,15 @@ fn contains_item(t, items, item, reason: u8[:] = "", file: u8[:] = src_file(), l
     for value in items { if value == item { return; } }
     fail_raw(t, str("expected collection to contain ", show(item), ", got ", show(items), note(reason)), file, line);
 }
-fn contains_item(t, items, item, file: u8[:], line: i64) { t.contains_item(items, item, "", file, line); }
 fn excludes_item(t, items, item, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     for value in items { if value == item { fail_raw(t, str("expected collection not to contain ", show(item), " in ", show(items), note(reason)), file, line); return; } }
 }
-fn excludes_item(t, items, item, file: u8[:], line: i64) { t.excludes_item(items, item, "", file, line); }
 fn same_items(t, actual, expected, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if actual.len != expected.len { fail_raw(t, str("expected ", expected.len, " items, got ", actual.len, ": expected ", show(expected), ", got ", show(actual), note(reason)), file, line); return; }
     var i = 0;
     while i < actual.len && actual[i] == expected[i] { i++; }
     if i < actual.len { fail_raw(t, str("item ", i, " differs: expected ", show(expected[i]), ", got ", show(actual[i]), note(reason)), file, line); }
 }
-fn same_items(t, actual, expected, file: u8[:], line: i64) { t.same_items(actual, expected, "", file, line); }
 fn same_set(t, actual, expected, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     for value in actual {
         var found = false;
@@ -331,25 +308,20 @@ fn same_set(t, actual, expected, reason: u8[:] = "", file: u8[:] = src_file(), l
         if !found { fail_raw(t, str("missing item ", show(value), " in ", show(actual), note(reason)), file, line); return; }
     }
 }
-fn same_set(t, actual, expected, file: u8[:], line: i64) { t.same_set(actual, expected, "", file, line); }
 fn less(t, actual, bound, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if !(actual < bound) { fail_raw(t, str("expected ", show(actual), " < ", show(bound), note(reason)), file, line); }
 }
-fn less(t, actual, bound, file: u8[:], line: i64) { t.less(actual, bound, "", file, line); }
 fn greater(t, actual, bound, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if !(actual > bound) { fail_raw(t, str("expected ", show(actual), " > ", show(bound), note(reason)), file, line); }
 }
-fn greater(t, actual, bound, file: u8[:], line: i64) { t.greater(actual, bound, "", file, line); }
 fn in_range(t, value, low, high, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     if !(value >= low && value <= high) { fail_raw(t, str("expected ", show(value), " in range [", show(low), ", ", show(high), "]", note(reason)), file, line); }
 }
-fn in_range(t, value, low, high, file: u8[:], line: i64) { t.in_range(value, low, high, "", file, line); }
 fn same_file(t, left: u8[:], right: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
     let result = gt_same_file(str(left, "\0"), str(right, "\0"));
     if result < 0 { fail_raw(t, str("cannot stat file identity: ", left, " and ", right, note(reason)), file, line); }
     else if result != 0 { fail_raw(t, str("expected same file: ", left, " and ", right, " have different device/inode", note(reason)), file, line); }
 }
-fn same_file(t, left: u8[:], right: u8[:], file: u8[:], line: i64) { t.same_file(left, right, "", file, line); }
 // Object order is irrelevant, arrays are ordered, and numbers compare by exact
 // JSON token: 1, 1.0 and 1e0 differ. Use numeric assertions for tolerance.
 recursive fn gt_same_json(a: json::Node&, b: json::Node&, depth: i64) -> bool {
@@ -443,19 +415,19 @@ fn json_equal(t, actual: u8[:], expected: u8[:], reason: u8[:] = "", file: u8[:]
     if !l || !r { fail_raw(t, str("invalid JSON: ", le, re, note(reason)), file, line); return; }
     if !gt_same_json(l, r, 0) { fail_raw(t, str("JSON differs or exceeds depth 256\nexpected: ", show(expected), "\nactual:   ", show(actual), note(reason)), file, line); }
 }
-fn json_equal(t, actual: u8[:], expected: u8[:], file: u8[:], line: i64) { t.json_equal(actual, expected, "", file, line); }
 
 // Fixtures and scratch directories live in testing, so pure format suites do
 // not need the process module. temp_dir() is per test; sandbox() is fresh.
-fn temp_dir(t) -> u8[>..] {
+fn temp_dir(t, relative: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     var root: u8[>..] = [];
-    if !env("GOOSE_TEST_TMP", root) || root.len == 0 { t.fail_raw("missing scratch directory: GOOSE_TEST_TMP is not set"); }
+    if !env("GOOSE_TEST_TMP", root) || root.len == 0 { t.fail_raw("missing scratch directory: GOOSE_TEST_TMP is not set", file, line); }
     let name = str(root, "/case-", t.id);
-    if !make_dir(name) { t.fail_raw(str("cannot create test directory: ", name)); }
-    return name;
+    if !make_dir(name) { t.fail_raw(str("cannot create test directory: ", name), file, line); }
+    if relative.len > 0 { return t.make_fixture_dir(name, relative, file, line); }
+    return copy(name);
 }
 fn sandbox(t, file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
-    let path = str(t.temp_dir(), "/", t.sandbox_id);
+    let path = str(t.temp_dir("", file, line), "/", t.sandbox_id);
     t.sandbox_id++;
     if is_dir(path) || !make_dir(path) { t.fail_raw(str("cannot create fresh sandbox: ", path), file, line); }
     return path;
@@ -466,25 +438,20 @@ fn check_fixture_path(t, relative: u8[:], label: u8[:], file: u8[:] = src_file()
         if component.len == 0 || component == "." || component == ".." { t.fail_raw(str("expected a relative fixture path: ", relative, " (", label, ")"), file, line); }
     }
 }
-fn write_fixture(t, root: u8[:], relative: u8[:], data: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
+fn write_fixture(t, root: u8[:], relative: u8[:], data: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     t.check_fixture_path(relative, "write_fixture", file, line);
     if find(root, "\0") >= 0 || gt_fixture(str(root, "\0"), str(relative, "\0"), data) != 0 { t.fail_raw(str("cannot write fixture: ", relative), file, line); }
+    return str(root, "/", relative);
 }
-fn fixture(t, relative: u8[:], data: u8[:]) -> u8[>..] {
-    return t.fixture(t.temp_dir(), relative, data);
+fn fixture(t, relative: u8[:], data: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
+    return t.write_fixture(t.temp_dir("", file, line), relative, data, file, line);
 }
-fn temp_dir(t, relative: u8[:]) -> u8[>..] {
-    return t.make_fixture_dir(t.temp_dir(), relative);
-}
-fn binary(t, name: u8[:]) -> const u8[:] {
+fn binary(t, name: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> const u8[:] {
     var path: u8[>..] = [];
-    if !env(str("GOOSE_TEST_BINARY_", name), path) || !file_exists(path) { t.fail_raw(str("missing binary: ", name)); }
+    if !env(str("GOOSE_TEST_BINARY_", name), path) || !file_exists(path) { t.fail_raw(str("missing binary: ", name), file, line); }
     let start = t.binary_paths.len;
     t.binary_paths.append(path);
     return t.binary_paths[start..];
-}
-fn fixture(t, root: u8[:], relative: u8[:], data: u8[:]) -> u8[>..] {
-    t.write_fixture(root, relative, data); return str(root, "/", relative);
 }
 fn make_fixture_dir(t, root: u8[:], relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     t.check_fixture_path(relative, "make_fixture_dir", file, line);
@@ -526,22 +493,11 @@ fn read_fixture(t, relative: u8[:], file: u8[:] = src_file(), line: i64 = src_li
     if !read_file(path, data) { t.fail_raw(str("cannot read fixture: ", relative, " (", path, ")"), file, line); }
     return data;
 }
-// Runtime fixture read resolved from the suite directory. Goose's compile-time
-// embed_file() intrinsic always resolves relative to the source file that names
-// it, so a cross-module helper cannot redirect that intrinsic; use this helper
-// for suite-relative shared data that does not need compile-time embedding.
-fn embed_fixture(t, relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] { return t.read_fixture(relative, file, line); }
 fn copy_fixture(t, source: u8[:], root: u8[:], relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     let path = if starts_with(source, "/") { str(source) } else { t.fixture_path(source, file, line) };
     var data: u8[>..] = [];
     if !read_file(path, data) { t.fail_raw(str("cannot read source fixture: ", source, " (", path, ")"), file, line); }
-    t.write_fixture(root, relative, data, file, line);
-    return str(root, "/", relative);
-}
-fn entries(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
-    var names: u8[>..] = [];
-    if !list_dir(path, names) { t.fail_raw(str("cannot list directory: ", path), file, line); }
-    return names;
+    return t.write_fixture(root, relative, data, file, line);
 }
 fn entry_names(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     // Flat copy with NUL separators (Goose arrays cannot hold growable slices).
@@ -577,7 +533,6 @@ fn expect_entries(t, path: u8[:], expected: const (const u8[:])[:], reason: u8[:
         if !found { fail_raw(t, str("unexpected entry ", show(name), " in ", path, "; expected ", show(expected), note(reason)), file, line); return; }
     }
 }
-fn expect_entries(t, path: u8[:], expected: const (const u8[:])[:], file: u8[:], line: i64) { t.expect_entries(path, expected, "", file, line); }
 
 // Environment gates for opt-in project modes. env_required returns the value or
 // skips with a reason naming the missing variable; env_lines parses a
@@ -769,8 +724,7 @@ fn cases_prefixed<Body>(t, prefix: u8[:], n: i64, file: u8[:] = src_file(), line
         if t.fail_fast && t.failed { break; }
     }
 }
-fn each_case<Body>(t, items, file: u8[:] = src_file(), line: i64 = src_line()) { t.each(items, file, line) { value => Body(value); }; }
-fn each_case_named<Body>(t, prefix: u8[:], items, file: u8[:] = src_file(), line: i64 = src_line()) { t.cases_prefixed(prefix, items.len, file, line) { i => Body(items[i]); }; }
+fn each_named<Body>(t, prefix: u8[:], items, file: u8[:] = src_file(), line: i64 = src_line()) { t.cases_prefixed(prefix, items.len, file, line) { i => Body(items[i]); }; }
 fn generated<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
     if t.row_filter.len > 0 { t.fail("use --case for generated properties", file, line); }
     if n <= 0 { t.fail("empty parameter range", file, line); }
@@ -918,7 +872,7 @@ fn boundary_ints(low: i64, high: i64) -> i64[>..] {
 }
 fn check_int_boundaries<Accept>(t, low: i64, high: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
     let values = boundary_ints(low, high);
-    t.each_case(values, file, line) { value =>
+    t.each(values, file, line) { value =>
         record(t);
         if !Accept(value) { fail_raw(t, str("boundary counterexample ", value), file, line); }
     };
@@ -1023,10 +977,6 @@ fn check_int_pair<Accept>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high
 }
 // Delete chunks, then individual bytes. The budget bounds expensive predicates.
 // This also works for non-monotone predicates. Never report a passing candidate.
-// check_bytes and check_string share this deletion shrinker.
-fn check_string<Accept>(t, input: u8[:], budget: i64 = 256, file: u8[:] = src_file(), line: i64 = src_line()) {
-    t.check_bytes(input, budget, file, line) { candidate => Accept(candidate) };
-}
 fn check_bytes<Accept>(t, input: u8[:], budget: i64 = 256, file: u8[:] = src_file(), line: i64 = src_line()) {
     record(t);
     if budget < 0 { fail_raw(t, "invalid shrink budget", file, line); }

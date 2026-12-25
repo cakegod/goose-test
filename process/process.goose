@@ -66,7 +66,8 @@ fn cwd_display(cwd: u8[:]) -> u8[>..] {
 }
 fn failure_context(t, argv: const (const u8[:])[:], opts: ProcessOptions, out: u8[:], err: u8[:]) -> u8[>..] {
     var text: u8[>..] = [];
-    format(text, "\n  argv: ", argv_display(argv), "\n  cwd: ", cwd_display(opts.cwd), "\n  env: ", env_display(opts.environment, opts.clear_environment));
+    let root = process_root(t);
+    format(text, "\n  argv: ", argv_display(argv), "\n  cwd: ", cwd_display(if root.len > 0 { root } else { opts.cwd }), "\n  env: ", env_display(opts.environment, opts.clear_environment));
     format(text, "\n  ", stream_preview(out, "stdout"));
     format(text, "\n  ", stream_preview(err, "stderr"));
     var scratch: u8[>..] = [];
@@ -86,17 +87,6 @@ fn invoke_process(t, argv: const (const u8[:])[:], input: u8[:], cwd: u8[:], tim
     if status == -1 { t.fail_raw(str("cannot start or capture ", argv[0], "\n  argv: ", argv_display(argv), "\n  cwd: ", cwd_display(cwd), "\n  env: ", env_display(environment, clear), "\n  stdout (0 bytes): \n  stderr (0 bytes): "), file, line); }
     return status as i64, str(out[..sizes[0]]), str(err[..sizes[1]]);
 }
-// Low-level compatibility boundary: signals use legacy 128+signal encoding.
-// Returns status, stdout, stderr. -2 means timeout, -3 output limit.
-// Nonempty environment replaces the whole environment for this legacy call.
-fn command(t, argv: const (const u8[:])[:], input: u8[:] = "", cwd: u8[:] = "", timeout_ms: i64 = 10000, limit: i64 = 65536, environment: const (const u8[:])[:] = [], file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
-    let status, out, err = t.invoke_process(argv, input, cwd, timeout_ms, limit, environment, environment.len > 0, file, line);
-    return if status < -128 { -status } else { status }, out, err;
-}
-// Distinguishes signaled status (-128-signal) from normal exit and -2/-3 errors.
-fn capture(t, argv: const (const u8[:])[:], input: u8[:] = "", cwd: u8[:] = "", timeout_ms: i64 = 10000, limit: i64 = 65536, environment: const (const u8[:])[:] = [], file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
-    return t.invoke_process(argv, input, cwd, timeout_ms, limit, environment, environment.len > 0, file, line);
-}
 // Named arguments for integration tests. Environment entries overlay the
 // ambient environment by default; clear_environment selects replace mode.
 struct ProcessOptions {
@@ -107,14 +97,23 @@ struct ProcessOptions {
     environment:       const (const u8[:])[:] = [],
     clear_environment: bool                   = false,
 }
-fn run(t, argv: const (const u8[:])[:], opts: ProcessOptions, file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
-    return t.invoke_process(argv, opts.input, opts.cwd, opts.timeout_ms, opts.limit, opts.environment, opts.clear_environment, file, line);
+fn process_root(t: Test&) -> const u8[:] { return ""; }
+fn process_root(dir: Sandbox&) -> const u8[:] { return dir.root; }
+fn process_test(t: Test&) -> Test& { return t; }
+fn process_test(dir: Sandbox&) -> Test& { return dir.test; }
+fn run(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
+    let t .= process_test(owner);
+    let root = process_root(owner);
+    if root.len > 0 && opts.cwd.len > 0 { t.fail_raw("sandbox already sets cwd", file, line); }
+    let cwd = if root.len == 0 { opts.cwd } else { root };
+    return t.invoke_process(argv, opts.input, cwd, opts.timeout_ms, opts.limit, opts.environment, opts.clear_environment, file, line);
 }
-fn expect(t, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64 = 0, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..], u8[>..] {
-    record(t);
-    let status, out, err = t.invoke_process(argv, opts.input, opts.cwd, opts.timeout_ms, opts.limit, opts.environment, opts.clear_environment, file, line);
+fn checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64, reason: u8[:], file: u8[:], line: i64) -> u8[>..], u8[>..] {
+    let t .= process_test(owner);
+    if expected < 0 || expected > 255 { t.fail_raw("expected exit code in 0..255", file, line); }
+    let status, out, err = owner.run(argv, opts, file, line);
     if status >= 0 && status == expected { return out, err; }
-    let context = failure_context(t, argv, opts, out, err);
+    let context = failure_context(owner, argv, opts, out, err);
     let suffix = if reason.len > 0 { str(" [", reason, "]") } else { str("") };
     if status < -128 { t.fail_raw(str("terminated by signal ", -128 - status, suffix, context), file, line); }
     if status == -2 { t.fail_raw(str("timed out after ", opts.timeout_ms, " ms", suffix, context), file, line); }
@@ -122,10 +121,17 @@ fn expect(t, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64 =
     if status != expected { t.fail_raw(str("expected exit ", expected, ", got ", status, suffix, context), file, line); }
     return out, err;
 }
-fn reject(t, argv: const (const u8[:])[:], hint: u8[:], code: i64 = 1, opts: ProcessOptions = ProcessOptions {}, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if code < 1 || code > 255 || hint.len == 0 { t.fail_raw("expected nonzero status and diagnostic", file, line); }
-    let out, err = t.expect(argv, opts, code, "", file, line);
-    t.empty(out, "", file, line); t.contains(err, hint, "", file, line);
+fn expect(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 0, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..], u8[>..] {
+    record(process_test(owner));
+    return owner.checked_process(argv, opts, expected, reason, file, line);
+}
+fn reject(owner, argv: const (const u8[:])[:], hint: u8[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 1, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
+    let t .= process_test(owner);
+    record(t);
+    if expected < 1 || expected > 255 || hint.len == 0 { t.fail_raw("expected nonzero status and diagnostic", file, line); }
+    let out, err = owner.checked_process(argv, opts, expected, reason, file, line);
+    if out.len > 0 { t.fail_raw(str("expected empty value, got ", show(out[..]), note(reason)), file, line); }
+    if find(err, hint) < 0 { t.fail_raw(str("expected to contain ", show(hint), " in ", show(err[..]), note(reason)), file, line); }
 }
 // Scope a directory to one block without holding an owning reference in Test.
 struct Sandbox { test: Test&, root: const u8[:] }
@@ -135,16 +141,10 @@ fn in_sandbox<Body>(t, file: u8[:] = src_file(), line: i64 = src_line()) {
     Body(dir);
 }
 fn put_fixture(dir, path: u8[:], data: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) { dir.test.write_fixture(dir.root, path, data, file, line); }
-struct Captured { code: i64, stdout: u8[], stderr: u8[] }
-fn invoke_in(dir, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, file: u8[:] = src_file(), line: i64 = src_line()) -> Captured {
-    if opts.cwd.len > 0 { dir.test.fail("sandbox already sets cwd", file, line); }
-    let code, out, err = dir.test.invoke_process(argv, opts.input, dir.root, opts.timeout_ms, opts.limit, opts.environment, opts.clear_environment, file, line);
-    return Captured { code, out, err };
-}
 fn preserve<Body>(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
     var before: u8[>..] = [];
     if !read_file(path, before) { t.fail(str("cannot read file: ", path), file, line); }
-    // Catch a non-local row_return in a nested execute boundary so the file
+    // Catch a non-local done_row in a nested execute boundary so the file
     // comparison still runs, then propagate the early exit to the caller.
     let message = execute(t, false) { Body(); };
     if message.len == 0 || t.row_done { t.file_equal(path, before, "", file, line); }
@@ -153,37 +153,18 @@ fn preserve<Body>(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line
 }
 fn link_file(dir, source: u8[:], dest: u8[:], symbolic: bool, file: u8[:] = src_file(), line: i64 = src_line()) {
     let paths: (const u8[:])[2] = [source, dest]; for path in paths {
-        if path.len == 0 || path == "." || path == ".." || find(path, "/") >= 0 { dir.test.fail("links require sibling names", file, line); }
+        if path.len == 0 || path == "." || path == ".." || find(path, "/") >= 0 { dir.test.fail_raw("links require sibling names", file, line); }
     }
-    let _, _ = dir.test.expect(["/bin/ln", if symbolic { "-sT" } else { "-T" }, "--", source, dest], ProcessOptions { cwd: dir.root }, 0, "", file, line);
+    let _, _ = dir.test.checked_process(["/bin/ln", if symbolic { "-sT" } else { "-T" }, "--", source, dest], ProcessOptions { cwd: dir.root }, 0, "", file, line);
 }
 fn hardlink(dir, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) { dir.link_file(source, dest, false, file, line); }
 fn symlink(dir, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) { dir.link_file(source, dest, true, file, line); }
 // Path-based link helpers accept arbitrary source and destination paths.
 fn symlink_path(t, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
-    let _, _ = t.expect(["/bin/ln", "-s", "--", source, dest], ProcessOptions {}, 0, "", file, line);
+    let _, _ = t.checked_process(["/bin/ln", "-sT", "--", source, dest], ProcessOptions {}, 0, "", file, line);
     return str(dest);
 }
 fn hardlink_path(t, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
-    let _, _ = t.expect(["/bin/ln", "--", source, dest], ProcessOptions {}, 0, "", file, line);
+    let _, _ = t.checked_process(["/bin/ln", "-T", "--", source, dest], ProcessOptions {}, 0, "", file, line);
     return str(dest);
-}
-fn expect_files(dir, names: const (const u8[:])[:], file: u8[:] = src_file(), line: i64 = src_line()) {
-    // Use NUL separation so a filename containing newlines cannot fake two entries.
-    let out, _ = dir.test.expect(["/usr/bin/find", ".", "-mindepth", "1", "-maxdepth", "1", "-printf", "%f\\0"], ProcessOptions { cwd: dir.root }, 0, "", file, line);
-    var count = 0;
-    for name in split(out, 0) {
-        if name.len == 0 { continue; }
-        var matched = false;
-        for wanted in names { if wanted == name { matched = true; break; } }
-        if !matched { dir.test.fail(str("unexpected file: ", name), file, line); }
-        count++;
-    }
-    dir.test.equal(count, names.len, "", file, line);
-}
-fn expect(t, argv: const (const u8[:])[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..], u8[>..] {
-    return t.expect(argv, ProcessOptions {}, 0, reason, file, line);
-}
-fn expect(t, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64, file: u8[:], line: i64, reason: u8[:] = "") -> u8[>..], u8[>..] {
-    return t.expect(argv, opts, expected, reason, file, line);
 }

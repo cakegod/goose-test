@@ -11,12 +11,11 @@ fn test_fixture_helpers(t: Test&) {
     let empty = t.make_fixture_dir(s1, "empty/sub");
     t.exists(empty);
     t.expect_entries(s1, ["empty"]);
-    let path = t.fixture(s2, "x/y.txt", "hello");
+    let path = t.write_fixture(s2, "x/y.txt", "hello");
     t.file_equal(path, "hello");
     let copied = t.copy_fixture("data.txt", s2, "copied.txt");
     t.file_equal(copied, "fixture-data\n");
     t.equal(t.read_fixture("data.txt"), "fixture-data\n");
-    t.equal(t.embed_fixture("data.txt"), "fixture-data\n");
     t.contains(t.fixture_path("fixtures.goose"), "tests/feedback/fixtures.goose");
     t.contains(t.suite_root(), "tests/feedback");
     t.truth(t.repo_root().len > 0);
