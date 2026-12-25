@@ -23,8 +23,8 @@ fn test_table(t: Test&) {
     t.each([2, 4, 6]) { x => t.equal(x % 2, 0); };
 }
 fn test_named_tables(t: Test&) {
-    t.each_named("even-", [2, 4, 6]) { x => t.equal(x % 2, 0); };
-    t.cases_named("index-", 2) { i => t.is_in_range(i, 0, 1); };
+    t.each([2, 4, 6], "even-") { x => t.equal(x % 2, 0); };
+    t.cases(2, "index-") { i => t.is_in_range(i, 0, 1); };
 }
 fn test_sandbox(t: Test&) {
     t.in_sandbox() { dir =>

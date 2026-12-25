@@ -1,6 +1,7 @@
 import std;
 import os;
 import testing from "../testing";
+import testing.fixtures;
 extern fn gt_spawn(argv: const u8[:], directory: const u8[:], input: const u8[:], environment: const u8[:], output: u8[:], errors: u8[:], sizes: i64[:], timeout: i64, clear_env: i32) -> i32;
 
 fn gt_packed_strings(t, strings: const (const u8[:])[:], label: u8[:], file: u8[:], line: i64) -> u8[>..] {

@@ -1,4 +1,5 @@
 import testing from "../testing";
+import testing.text;
 import std;
 
 fn main() {

@@ -1,15 +1,12 @@
-is_true is_false is_some is_none require_some
-is_empty is_not_empty is_sorted is_unique
-is_present is_absent is_file is_dir
-equal not_equal approx_equal less_than greater_than is_in_range
-contains excludes contains_item excludes_item starts_with ends_with
-items_equal set_equal multiset_equal bytes_equal json_equal
-file_bytes_equal file_id_equal entries_equal snapshot preserve
-named named_id each each_named cases cases_named done_row
-generated property property_int_pair property_bytes
-check_int_range check_int_monotone check_int_boundaries check_int_pair check_bytes check_shrink
-fail skip pending xfail context expect_assertions expect_cases
-temp_dir sandbox in_sandbox fixture write_fixture make_fixture_dir
-read_fixture copy_fixture fixture_path entry_names hardlink symlink
-repo_root suite_root repo_path env_or_skip env_lines_or_skip raw_args
-binary run expect reject
+core equal is_true is_false each fail
+values not_equal approx_equal less_than greater_than is_in_range is_some is_none require_some
+items is_empty is_not_empty is_sorted is_unique contains_item excludes_item items_equal set_equal multiset_equal
+text contains excludes starts_with ends_with bytes_equal json_equal
+rows named named_id cases done_row
+control skip pending xfail context expect_assertions expect_cases
+generate generated property property_int_pair property_bytes
+shrink check_int_range check_int_monotone check_int_boundaries check_int_pair check_bytes check_shrink
+files is_present is_absent is_file is_dir file_bytes_equal file_id_equal entries_equal entry_names snapshot
+fixtures temp_dir sandbox fixture write_fixture make_fixture_dir read_fixture copy_fixture fixture_path repo_root suite_root repo_path
+inputs binary env_or_skip env_lines_or_skip raw_args
+process run expect reject in_sandbox preserve hardlink symlink

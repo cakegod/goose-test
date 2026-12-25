@@ -83,8 +83,15 @@ fn main() {
     var text: u8[>..] = [];
     if !read_file(a[1], text) { abort(a[1]); }
     let src = text[..];
-    var methods = str(" ", embed_file("runner/api.inc"), " ");
-    for c, at in methods { if c == '\n' { methods[at] = ' '; } }
+    // A module is needed only if a suite or helper references one of its methods.
+    let api = embed_file("runner/api.inc");
+    var methods = dictionary<const u8[:], bool> {};
+    for group in split(api, '\n') {
+        let _, names, ok = split_once(group, ' ');
+        if ok { for method in split(names, ' ') { methods.insert(method, true); } }
+    }
+    var used = dictionary<const u8[:], bool> {};
+    var external = false;
     var packages: (const u8[:])[>..] = [];
     var paths:    (const u8[:])[>..] = [];
     var local_testing = false; var short_process = false;
@@ -97,9 +104,10 @@ fn main() {
         let word = token(src, i);
         if word == "{" { depth++; continue; }
         if word == "}" { depth--; continue; }
-        if depth != 0 { continue; }
+        if depth != 0 { if methods.get(word) { used.insert(word, true); } continue; }
         if word == "import" {
             let pkg = token(src, i);
+            if pkg != "testing" && pkg != "process" && pkg != "std" && pkg != "os" && pkg != "json" && pkg != "dictionary" { external = true; }
             if token(src, i) == "from" {
                 if pkg == "std" || pkg == "os" || pkg == "json" || pkg == "goose_test_runner" {
                     abort(str("import package name conflicts with framework package: ", pkg));
@@ -144,12 +152,13 @@ fn main() {
                 var boundary: u8[>..] = [];
                 while i < src.len && body_depth > 0 {
                     let tok = token(src, i);
+                    if methods.get(tok) { used.insert(tok, true); }
                     if tok == "{" { body_depth++; }
                     else if tok == "}" { body_depth--; }
                     else if tok == "." && receiver.len > 0 && previous == receiver && !is_generic {
                         var next = i;
                         let member = token(src, next);
-                        if token(src, next) == "(" && find(methods, str(" ", member, " ")) >= 0 {
+                        if token(src, next) == "(" && methods.get(member) {
                             boundary.clear(); boundary.append(member);
                         }
                     }
@@ -177,6 +186,14 @@ fn main() {
     else { format(imports, "import ", a[2], " from \"", base, "\";\n"); }
     for j in packages.len { format(imports, "import ", packages[j], " from \"", base, "/", paths[j], "\";\n"); }
     if !local_testing { imports.append("import testing from \"./framework/testing\";\n"); }
+    // Imported helpers can call any assertion outside this file's token stream.
+    for group in split(api, '\n') {
+        let topic, members, ok = split_once(group, ' ');
+        if !ok || topic == "core" || topic == "process" { continue; }
+        for member in split(members, ' ') {
+            if external || used.get(member) { format(imports, "import testing.", topic, ";\n"); break; }
+        }
+    }
     if short_process { imports.append("import process from \"./framework/process\";\n"); }
     var output = str(imports, "import json;\nnamespace goose_test_runner;\nlet total_tests=", n, ";\n", names, "abort(\"invalid test ID\"); return \"\";}\n", calls, "abort(\"invalid test ID\");}\n", embed_file("runner/reports.inc"), embed_file("runner/common.inc"), embed_file("runner/snapshots.inc"));
     if a[4] == "parallel" { output.append(embed_file("runner/parallel.inc")); }

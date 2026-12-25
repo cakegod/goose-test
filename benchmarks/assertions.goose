@@ -1,4 +1,5 @@
 import testing from "../testing";
+import testing.generate;
 import std;
 import os;
 fn main() {

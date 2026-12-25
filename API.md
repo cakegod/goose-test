@@ -13,8 +13,8 @@ Run `goose-test --api` for a compilable reference. See [runner options](README.m
 - Relations read in argument order, as in `less_than(actual, bound)` or
   `contains_item(items, item)`. Assertion failures use the method name in
   the JSONL `check` field.
-- `each_named(prefix, values)` and `cases_named(prefix, count)` add a prefix
-  to each index. Use `named_id(id, label)` for an explicit stable ID.
+- `each(values, prefix)` and `cases(count, prefix)` label each index.
+  Omit the prefix or pass `""` for numeric rows. Use `named(str(i))` for a decimal label. Use `named_id(id, label)` for an explicit stable ID.
 - `env_or_skip(name, hint)` and `env_lines_or_skip(name, hint)` require a
   nonempty variable. Allow skips explicitly when the input is optional.
 
