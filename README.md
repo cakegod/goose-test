@@ -15,9 +15,16 @@ wrapper that supports `compiler-path`. Run the launcher from your project root.
 
 ## Quick start
 
-Run `goose-test --api` for a compilable API 2 reference. It includes a
-generic assertion helper and a CLI example. API 2 requires one `Test&`
-parameter on every test and removes the old aliases and positional overloads.
+Run `goose-test --api` for a runnable test and the topic list. The core
+is `equal`, `is_true`, `is_false`, `each` and `fail`. Ask for the signatures
+you need with `--api files` or `--api json_equal`. Use `--api example` for a
+runnable CLI suite and `--api all` for the full index.
+
+API 3 loads specialist methods automatically during discovery. Keep
+`import testing;` and add `import process;` for process operations.
+For direct Goose builds outside the runner, import the relevant modules
+explicitly, for example `import testing.text;` after declaring the testing
+package. See [API by task](API.md).
 
 
 Save this as `tests/math_checks.goose`:
@@ -69,7 +76,7 @@ Build one native test artifact, then swap only the executable resolved by
 suite. This optional command uses jq.
 
 ```sh
-goose-test --api >tests/agent.goose
+goose-test --api example >tests/agent.goose
 line=$(grep -n 't.bytes_equal(' tests/agent.goose | cut -d: -f1)
 goose-test regress tests/agent.goose --filter agent::test_upper \
   --binary app ./upper /bin/cat --check "bytes_equal:$line"

@@ -1,4 +1,4 @@
-// goose-test API 2 (Goose v2026.6). Save as tests/agent.goose.
+// goose-test API 3 (Goose v2026.6). Save as tests/agent.goose.
 // goose-test agent::test_values --debug       fast feedback
 // goose-test agent --both --json -            verify both backends
 // goose-test --failed                         replay recorded failures
@@ -32,4 +32,3 @@ fn test_upper(t: Test&) {
 // Use one generated property per function. Replay with --seed N --case I.
 // Stable row IDs use t.named_id("id", "label") { ... }; and suite::test_name[id].
 // --list discovers functions. list SUITE --rows executes code and can have side effects.
-// Public methods by family

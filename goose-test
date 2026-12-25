@@ -33,7 +33,7 @@ usage() {
         echo '  --strict|--permissive --quiet|--verbose --timings --json FILE|- --junit FILE; see README for goose-test.conf'
         echo 'Usage: goose-test run|build|list|check|verify|verify-many SUITE.goose... [OPTIONS]'
         echo 'Usage: goose-test regress SUITE.goose --filter suite::test_name --binary NAME GOOD BAD --check METHOD:LINE'
-        echo 'Use --api for a runnable example, COMMAND --help for options and --version for the compiler version.'
+        echo 'Use --api for a runnable example, --api TOPIC or --api METHOD for signatures, COMMAND --help for options and --version for the compiler version.'
         return
     fi
     echo "Usage: goose-test $cmd SUITE.goose [OPTIONS]"
@@ -114,9 +114,17 @@ apply_history() (
 )
 case $action in
     help|--help|-h) usage; exit 0;;
-    --version) echo 'goose-test API 2 (Goose v2026.6)'; exit 0;;
+    --version) echo 'goose-test API 3 (Goose v2026.6)'; exit 0;;
     regress) source "$here/runner/regress.sh"; exit 0;;
-    --api) cat "$here/examples/agent.goose"; sed 's|^|// |' "$here/runner/api.inc"; exit 0;;
+    --api)
+        (( $# <= 1 )) || { echo 'usage: goose-test --api [topic|method|all|example]' >&2; exit 2; }
+        case ${1:-} in
+            '') cat "$here/examples/core.goose"
+                awk '{printf " %s", $1} END {print " example all"}' "$here/runner/api.inc" | sed 's|^|// --api|';;
+            example) cat "$here/examples/agent.goose";;
+            *) LC_ALL=C awk -v query="$1" -f "$here/runner/api.awk" "$here/runner/api.inc" "$here"/testing/*.goose "$here/process/process.goose";;
+        esac
+        exit 0;;
     run|build|list|check|verify|verify-many)
         if [[ ${1:-} == --help || ${1:-} == -h ]]; then
             usage "$action"

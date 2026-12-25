@@ -7,7 +7,19 @@ trap 'rm -rf "$work"' EXIT
 (
 cd "$work"
 mkdir tests
-"$runner" --api >tests/agent.goose
+"$runner" --api >tests/core.goose
+# Neither comments nor string literals should pull in unrelated assertions.
+echo '// t.snapshot()' >>tests/core.goose
+echo 'fn test_literal(t: Test&) { t.equal("json_equal", "json_equal"); }' >>tests/core.goose
+"$runner" core --both --json - >events 2>log
+for mode in serial parallel; do
+    key=$(printf 'tests/core.goose/%s' "$mode" | sha256sum)
+    main=".cache/goose/gt-${key%% *}/main.goose"
+    test -f "$main"
+    if grep -q '^import testing\.' "$main"; then exit 1; fi
+done
+test "$(grep -c '"passed":4,"failed":0' events)" = 2
+"$runner" --api example >tests/agent.goose
 cat >upper <<'EXE'
 #!/bin/sh
 exec tr 'a-z' 'A-Z' <"$1"
