@@ -155,6 +155,11 @@ for run in $(seq "$runs"); do
     timeit "build_native_warm_$run" 0 ./goose-test run "$buildrel/sample.goose" --native --quiet
     timeit "build_debug_cold_$run" 0 ./goose-test run "$buildrel/sample.goose" --debug --quiet
     timeit "build_debug_warm_$run" 0 ./goose-test run "$buildrel/sample.goose" --debug --quiet
+    sed -i "s/generated([0-9]*)/generated($((100 + run)))/" "$builddir/sample.goose"
+    for backend in debug native; do
+        timeit "edited_${backend}_$run" 0 ./goose-test run "$buildrel/sample.goose" --filter sample::test_sample "--$backend"
+        grep -q "assertions=$((100 + run))," "$out/last.log"
+    done
 done
 
 project=${BENCH_PROJECT:-}
@@ -163,7 +168,7 @@ if [[ -n $project && -f $project/goose/tests/description.goose && -x $project/to
     (cd "$project" && tools/goose-test verify goose/tests/description.goose --jobs 2 --quiet >/dev/null)
     for run in $(seq "$runs"); do
         timeit "project_description_$run" 0 bash -c 'cd "$1" && exec tools/goose-test verify goose/tests/description.goose --jobs 2 --quiet' _ "$project"
-        [[ $(grep -c ', 0 failed, 0 skipped;' "$out/last.log") == 2 ]] || { echo "project suite result" >&2; exit 1; }
+        grep -Fq '[debug+native]' "$out/last.log" && grep -Fq ', 0 failed, 0 skipped;' "$out/last.log" || { echo "project suite result" >&2; exit 1; }
     done
 else
     echo "optional project suite not configured (set BENCH_PROJECT); skipped"

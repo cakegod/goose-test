@@ -26,7 +26,7 @@ Save this as `tests/math_checks.goose`:
 import testing;
 
 fn test_double(t: Test&) {
-    t.each([0, 1, 42]) { n => t.equal(n + n, 2 * n); };
+    t.each([[0, 0], [1, 2], [42, 84]]) { row => t.equal(row[0] + row[0], row[1]); };
 }
 ```
 
@@ -165,11 +165,26 @@ from `check` or native builds, 4 only skips or pending results, 124 or 137
 timeout or forced kill. A debug link failure or a suite that exits before
 writing a result exits 1.
 
+## Edit and replay
+
+Use `--debug` during edits, then `--both` to verify with both compilers.
+For an exact `module::test_name` selector, discovery opens only the matching module.
+Native runs resolve imports, embedded bytes and C packages on each build.
+The standard GCC adapter compiles the generated test unit with
+`-O1 -fipa-cp` to reduce edit latency. It caches the preprocessed unit’s
+object and relinks the current runtime and package objects. Custom commands
+fall back to the original compiler. Set `GOOSE_CC=cc` for stock Goose flags.
+
+For repeated execution of a fixed test revision, `goose-test build SUITE.goose`
+prints a binary path. Use `"$bin" --exact module::test_name` for pure tests.
+Rebuild after editing inputs. The launcher manages scratch directories, project
+configuration, timeouts, reports and failure history.
+
 ## More
 
 - [API.md](API.md): assertions, fixtures, processes and helpers.
 - `examples/`: small working suites.
-- `make bench` runs the assertion microbenchmarks and `tools/benchmark.sh`.
+- `make bench` measures assertions, runner scaling and build times. Run `bash tools/benchmark.sh` for row and function scheduling.
 - [docs/plan.md](docs/plan.md): design notes, properties and shrinking helpers,
   report formats and measurements.
 - `goose-test COMMAND --help` prints the options for one command.

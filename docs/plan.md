@@ -27,7 +27,7 @@ Do not treat language benchmark claims as framework measurements.
    failures. Non-local returns through a statically visible execution boundary
    restore stacks and run `defer`; test nested failures and teardown. No formatting
    on pass. Validate comments, strings, duplicate names, empty selections and
-   nonzero exit on failure. Keep handwritten `main` programs usable during migration.
+   nonzero exit on failure. Discovery and execution require a single `Test&` parameter.
 2. **Runner UX.** Namespaced test IDs, named subcases and indexed parameter ranges,
    list, filter and exact selection. Do not initialize unrelated fixtures. Print
    expected/actual, source file, line, expression where available, reproduction
@@ -67,7 +67,7 @@ Do not treat language benchmark claims as framework measurements.
    `property_bytes` bounds.
 6. **Snapshots.** Text and byte file comparisons with first difference and
    explicit review/approval are implemented (`--approve`, diff review, approval
-   history); there is no automatic overwrite. Plain files stay diffable and are
+   history). Verification compares both sets of proposals before writing any file. Plain files stay diffable and are
    never derived from the code tested. Directory checks use `expect_entries`,
    `entry_names` and `same_file` on explicit paths; binary packs are not part of
    the snapshot format. Never derive expectations from the code tested.
@@ -111,19 +111,16 @@ instead of copying populated prefixes measured 0.8323 s versus 0.8168 s median,
 both 15,636 KiB peak RSS. Do not retain that change. These measurements exclude
 compilation, describe one machine and are not an assertion of significance.
 
-Design boundaries and measurements: rows in one test share state and run
-serially; split independent tables into `test_*` functions and use native
+Rows have isolated scratch directories and run serially. Captured state is shared, so split independent tables into `test_*` functions and use native
 `--jobs` (measured in `tools/benchmark.sh`). Shrinking uses deterministic bounded
 generators, boundary values, integer pair scans and deletion shrinking; custom
 strategies use compile-time callback chains (`check_shrink`) and structured byte
 inputs use `property_bytes`. Goose compile-time function values replace stored
-callbacks, so there are no runtime callback objects. Reports are explicit JSONL
-and JUnit files. In `verify-many`, thread and suite isolation preserve one
+callbacks, so there are no runtime callback objects. Reports use JSONL on stdout or in a file, with optional JUnit XML. In `verify-many`, thread and suite isolation preserve one
 ordered boundary per requested suite/backend; process isolation preserves one
 ordered boundary per scheduled native function/backend. Both add a synthetic
 failed event, summary and testcase when a scheduled run fails before producing
-results. Multi-backend runs union per-backend failure histories, and `--failed`
-retains a label until every backend passes it. Report destinations are validated
+results. Failure records store a case ID and backend. Default `--failed` replay runs each recorded pair. A case stays unresolved until it passes on that backend. Report destinations are validated
 before launching suites, and single-backend timeouts or early failures write the
 same synthetic failure report. Project `--list` validates duplicate tests and
 reserved module names through the index scanner.

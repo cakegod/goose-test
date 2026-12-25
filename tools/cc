@@ -5,11 +5,31 @@ set -euo pipefail
 if [[ ${1:-} != -O2 || ${2:-} != */main.c || ${3:-} != */goose_runtime.o || ${4:-} != -o ]]; then
     exec cc "$@"
 fi
+# Only split the stock Goose command when package response files contain
+# object files alone. Custom flags and other compilers keep their own semantics.
+version=$(cc -v 2>&1)
+[[ $version == *'gcc version '* ]] || exec cc "$@"
+for arg in "${@:6}"; do
+    case $arg in
+        -lm|-pthread|-ldl) ;;
+        @*/link-cc.rsp)
+            while IFS= read -r entry || [[ -n $entry ]]; do
+                [[ $entry =~ ^\"/[^\"]+\.o\"$ ]] || exec cc "$@"
+            done <"${arg#@}";;
+        *) exec cc "$@";;
+    esac
+done
+# GCC constant propagation keeps the generated assertion loops specialized.
+# The runtime and native packages still use Goose's original compiler settings.
+flags=(-O1 -fipa-cp -pthread)
 root=$GT_BUILD
-cc -O2 -pthread -E "$2" -o "$root/program.i"
-key=$({ cc -v 2>&1; sha256sum "$0" "$root/program.i" "$(command -v cc)"; } | sha256sum)
+cc "${flags[@]}" -E "$2" -o "$root/program.i"
+key=$({
+    printf '%s\0' "$version" "${flags[@]}"
+    sha256sum "$0" "$root/program.i" "$(command -v cc)"
+} | sha256sum)
 if [[ ! -s $root/program.o || ! -e $root/key || $(<"$root/key") != "$key" ]]; then
-    cc -O2 -pthread -c "$root/program.i" -o "$root/next.o"
+    cc "${flags[@]}" -c "$root/program.i" -o "$root/next.o"
     rm -f "$root/key"
     mv "$root/next.o" "$root/program.o"
     printf '%s\n' "$key" >"$root/key"
