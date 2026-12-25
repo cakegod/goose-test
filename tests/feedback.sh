@@ -364,6 +364,14 @@ printf 'fn test_ok(t: Test&) {}\n' > "$out/proj/tests/std.goose"
 run_status R1_proj_reserved 3 bash -c 'cd "$1" && exec "$2" --list' _ "$out/proj" "$repo/goose-test"
 must_grep R1_proj_reserved 'suite module name conflicts with framework package: std'
 rm -rf .cache/goose/feedback-snapshot .cache/goose/history/tests/feedback/snapshot.goose.approved
+mkdir -p "$out/short/tests"
+printf 'import testing;\nimport process;\nfn test_short_process(t: Test&) { let _ = t.expect(["/bin/true"]); }\n' > "$out/short/tests/process.goose"
+printf 'import testing;\nfn test_short_testing(t: Test&) { t.truth(true); }\n' > "$out/short/tests/testing.goose"
+printf 'import testing;\nimport process;\nfn test_short_sibling(t: Test&) { let _ = t.expect(["/bin/true"]); }\n' > "$out/short/tests/foo.goose"
+for suite in process testing foo; do
+    run_status "R3_short_$suite" 0 ./goose-test run "$out/short/tests/$suite.goose" --native --quiet
+    must_grep "R3_short_$suite" '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
+done
 run_status R2_preserve_return 1 ./goose-test run tests/feedback/preserve_return.goose --native --quiet
 must_grep R2_preserve_return 'FAIL preserve_return::test_preserve_row_return_modified[modified]: preserve_return.goose:9:'
 must_grep R2_preserve_return 'first difference at byte 0'

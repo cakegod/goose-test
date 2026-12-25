@@ -100,7 +100,12 @@ fn main() {
                 packages.push(pkg);
                 paths.push(target);
                 if pkg == a[2] || file_exists(str(parent(a[1]), "/", target, "/", a[2], ".goose")) { need_wrap = true; }
-            } else if pkg == "process" { short_process = true; }
+            } else if pkg == "process" {
+                short_process = true;
+                if pkg == a[2] || file_exists(str(parent(a[1]), "/", pkg, ".goose")) { need_wrap = true; }
+            } else if pkg == "testing" {
+                if pkg == a[2] || file_exists(str(parent(a[1]), "/", pkg, ".goose")) { need_wrap = true; }
+            }
         } else if word == "fn" {
             let f_pos = i;
             let f = token(src, i);

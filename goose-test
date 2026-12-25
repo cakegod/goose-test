@@ -455,7 +455,7 @@ prepare_wrap() {
     for entry in "$cur_root"/* "$cur_root"/.[!.]*; do
         [[ -e $entry || -L $entry ]] || continue
         name=${entry##*/}
-        [[ $name == "$base" ]] && continue
+        [[ $name == "$base" || $name == testing.goose || $name == process.goose ]] && continue
         ln -s -- "$entry" "$cur_wrap/$name" || return $?
     done
     ln -s -- "$root/$source_file" "$cur_wrap/goose_test_suite.goose" || return $?

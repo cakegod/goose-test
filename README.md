@@ -49,6 +49,8 @@ automatically; no `main` is needed.
 - `t.skip("reason")` skips a case, `t.pending("reason")` marks a pending one,
   and `t.xfail("reason") { ... };` marks a known failure. Pending is not passed.
 - `import process;` adds `t.run`, `t.expect` and `t.reject` for child processes.
+  Suites named `process.goose` or `testing.goose` and sibling files with those
+  names work with short imports.
 - `t.fixture`, `t.temp_dir` and `t.sandbox` provide test directories.
 - `t.raw_args()` returns the suite arguments after `--`; `t.first_raw_arg()`
   returns the first one or an empty string.
