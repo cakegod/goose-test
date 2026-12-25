@@ -138,7 +138,7 @@ fn put_fixture(dir, path: u8[:], data: u8[:]) { dir.test.write_fixture(dir.root,
 struct Captured { code: i64, stdout: u8[], stderr: u8[] }
 fn invoke_in(dir, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}) -> Captured {
     if opts.cwd.len > 0 { dir.test.fail("sandbox already sets cwd"); }
-    let code, out, err = dir.test.command(argv, opts.input, dir.root, opts.timeout_ms, opts.limit, opts.environment);
+    let code, out, err = dir.test.invoke_process(argv, opts.input, dir.root, opts.timeout_ms, opts.limit, opts.environment, opts.clear_environment);
     return Captured { code, out, err };
 }
 fn preserve<Body>(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {

@@ -81,8 +81,10 @@ t.reject(argv, "invalid option", 1, opts);
 `reject` also checks for empty stdout and a diagnostic in stderr. `command`
 is a compatibility API with legacy 128+signal encoding; `command` and
 `capture` replace the environment when you supply entries, while `run`,
-`expect` and `reject` use `ProcessOptions`. `ProcessOptions` inherits by
-default and overlays supplied entries. `clear_environment: true`
+`expect`, `reject` and `Sandbox.invoke_in` use `ProcessOptions`.
+`ProcessOptions` inherits by default and overlays supplied entries.
+`Captured.code` from `invoke_in` uses the signed status of `run`
+(`-128-signal` when a child is terminated by a signal). `clear_environment: true`
 replaces the environment, even with no entries. Diagnostics show variable names,
 not their values; argv and captured output can still contain sensitive text.
 Use `--keep-failed` to retain failed scratch directories.

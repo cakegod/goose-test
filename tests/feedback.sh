@@ -125,6 +125,8 @@ must_grep m3_same_file_fail 'have different device/inode [identity reason]'
 run_status M6_env 0 env GT_BASE=kept ./goose-test verify tests/feedback/env.goose --jobs 2 --quiet
 must_grep M6_env '[debug] 6 passed, 0 failed, 0 skipped'
 must_grep M6_env '[native] 6 passed, 0 failed, 0 skipped'
+run_status sandbox_options 0 ./goose-test run tests/feedback/sandbox.goose --native --quiet
+must_grep sandbox_options '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=6'
 
 # M7: t.expect failures show argv, cwd, env mode, stdout/stderr, bounded tail
 # with explicit omitted-byte marker, and preserved scratch with --keep-failed.
