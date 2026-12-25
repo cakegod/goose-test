@@ -54,8 +54,9 @@ fn execute<Body>(t: Test&, finalize: bool = true) -> u8[>..] {
         t.incomplete = true;
         if t.iteration >= 0 {
             if t.checks > 0 { t.checks--; }
-            if t.current_label.len > 0 {
-                return str("incomplete callback: bare return escaped row '", t.current_label, "'; use t.row_return() or t.skip()");
+            let current = t.current_label[t.current_start..];
+            if current.len > 0 {
+                return str("incomplete callback: bare return escaped row '", current, "'; use t.row_return() or t.skip()");
             }
             return str("incomplete case ", t.iteration, ": bare return escaped callback; use t.row_return() or t.skip()");
         }
@@ -63,10 +64,20 @@ fn execute<Body>(t: Test&, finalize: bool = true) -> u8[>..] {
     }
     if t.iteration < 0 && t.selected < 0 && t.row_filter.len == 0 && t.retry.len == 0 && !t.failed && !t.pending_outcome {
         if t.expected_cases >= 0 && t.checks != t.expected_cases { return str("expected ", t.expected_cases, " cases, got ", t.checks); }
-        if t.expected_assertions >= 0 && t.assertions != t.expected_assertions { return str("expected ", t.expected_assertions, " assertions, got ", t.assertions); }
+        if t.expected_assertions >= 0 && !has_exempt_row(t) && t.assertions != t.expected_assertions { return str("expected ", t.expected_assertions, " assertions, got ", t.assertions); }
     }
     if t.iteration < 0 && (t.selected >= 0 || t.row_filter.len > 0 || t.retry.len > 0) && t.checks == 0 && t.verified.len == 0 { return str("no matching case"); }
     return [];
+}
+fn has_exempt_row(t: Test&) -> bool {
+    for row in t.rows {
+        match row.outcome {
+            Skip => { return true; },
+            Pending => { return true; },
+            _ => {},
+        }
+    }
+    return false;
 }
 fn show<T>(value: T) -> u8[>..] { return str(value); }
 fn show(value: u8[:]) -> u8[>..] {
@@ -755,11 +766,11 @@ fn generated<Body>(t, n: i64) {
     if t.row_filter.len > 0 { t.fail("use --case for generated properties"); }
     if n <= 0 { t.fail("empty parameter range"); }
     if t.iteration >= 0 { t.fail("nested case ranges are ambiguous"); }
-    if t.timed { t.case_start = clock_ns(); }
     if t.selected >= 0 {
         if t.selected >= n { return; }
         t.iteration = t.selected; t.checks++;
         let before = t.assertions;
+        if t.timed { t.case_start = clock_ns(); }
         t.in_generated = true;
         Body(t.selected);
         require_iteration_assertion(t, before);
@@ -779,6 +790,7 @@ fn generated<Body>(t, n: i64) {
             let previous = t.seed; t.seed = retry.seed;
             t.iteration = retry.index; t.checks++;
             let before = t.assertions;
+            if t.timed { t.case_start = clock_ns(); }
             t.in_generated = true;
             Body(retry.index);
             require_iteration_assertion(t, before);
@@ -793,6 +805,7 @@ fn generated<Body>(t, n: i64) {
     for i in n {
         t.iteration = i; t.checks++;
         let before = t.assertions;
+        if t.timed { t.case_start = clock_ns(); }
         Body(i);
         require_iteration_assertion(t, before);
         t.iteration = -1;

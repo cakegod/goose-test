@@ -381,6 +381,18 @@ grep -Fq '<testsuite tests="4" failures="0" skipped="4" pending="2"' "$out/xfail
 grep -Fq '<testcase name="xfail_edges::test_xf_skip"><skipped type="skip" message="skip inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges emitted a duplicate skipped element'
 grep -Fq '<testcase name="xfail_edges::test_xf_pending"><skipped type="pending" message="pending inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges did not keep pending'
 must_line_count xfail_edges_json "$out/xfail_edges.jsonl" 5
+run_status bare_second 1 ./goose-test run tests/feedback/row_edges.goose --native --quiet --filter bare_second
+must_grep bare_second "incomplete callback: bare return escaped row 'second'; use t.row_return() or t.skip()"
+must_not_grep bare_second 'firstsecond'
+run_status bare_numeric 1 ./goose-test run tests/feedback/row_edges.goose --native --quiet --filter bare_numeric
+must_grep bare_numeric "incomplete callback: bare return escaped row '1'; use t.row_return() or t.skip()"
+must_not_grep bare_numeric "escaped row '01'"
+run_status expect_skip 0 ./goose-test run tests/feedback/expect_skip.goose --native --quiet
+must_grep expect_skip '2 passed, 0 failed, 1 skipped; 4 iterations; functions=2, assertions=2, pending=1'
+must_not_grep expect_skip 'expected 2 assertions'
+run_status timing 1 ./goose-test run tests/feedback/timing.goose --native --timings --quiet
+row_ns=$(sed -n 's/^timing::test_timing\[seed=1,case=1\]: \([0-9][0-9]*\) ns$/\1/p' "$out/timing.log" | head -1)
+if [[ -z $row_ns || $row_ns -ge 80000000 ]]; then fail "timing: generated row reported $row_ns ns"; fi
 run_status m7_project_skip 4 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet
 must_grep m7_project_skip 'SKIP legacy_mode::test_legacy_mode: legacy mode; set GOOSE_TEST_LEGACY_MODE=1'
 run_status m7_project_pending 4 env GOOSE_TEST_LEGACY_MODE=1 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet
