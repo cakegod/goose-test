@@ -47,7 +47,7 @@ for mode in debug native; do
 done
 cmp "$out/shrink-debug" "$out/shrink-native"
 if GT_REPRODUCE=1 ./goose-test run tests/retry.goose --debug >"$out/before"; then exit 1; fi
-grep -qx 'retry::test_retry' .cache/goose/history/tests/retry.goose.failed
+grep -qx 'retry::test_retry debug' .cache/goose/history/tests/retry.goose.failed
 ./goose-test verify tests/retry.goose --failed >"$out/after"
 test "$(grep -c '^\[debug\] PASS|^\[native\] PASS\|^PASS' "$out/after")" = 0
 ! grep -q 'test_other' "$out/after"

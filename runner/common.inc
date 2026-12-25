@@ -96,7 +96,7 @@ fn start_suite(){
     if a.len<12 {abort("use goose-test");}
     var label:u8[>..]=[];
     if !env("GT_LABEL",label) {label.clear();}
-    let tag=if label.len>0 {str("[",label,"] ")} else {str("")};
+    let tag=if enabled("--tagged") && label.len>0 {str("[",label,"] ")} else {str("")};
     var suite_name:u8[>..]=[];
     if !env("GOOSE_TEST_SUITE",suite_name) {suite_name.clear();}
     var suite_xml:u8[>..]=[];

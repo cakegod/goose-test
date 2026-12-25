@@ -127,7 +127,7 @@ grep -q 'aggregate: 2 passed' log
 (
 cd "$project"
 # Both backends must replay the original selection, even if debug clears it.
-printf '\nplain::test_one\n' >.cache/goose/history/tests/plain.goose.failed
+printf '\nplain::test_one native\n' >.cache/goose/history/tests/plain.goose.failed
 "$runner" plain --both --failed >log
 grep -q 'aggregate: 2 passed' log
 printf 'import testing;\nfn test_empty(t: Test&) {}\n' >tests/empty.goose

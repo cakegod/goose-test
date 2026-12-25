@@ -196,9 +196,9 @@ grep -Fq 'labels_fail::test_space[Ice%20Nova]' "$out/labels_fail.jsonl" || fail 
 # M9: list, list --rows, check, verify, summary, JSONL and JUnit counts agree.
 run_status M9_counts 0 ./goose-test run tests/feedback/counts.goose --native --quiet --json "$out/counts.jsonl" --junit "$out/counts.xml"
 must_grep M9_counts '4 passed, 0 failed, 0 skipped; 3 iterations; functions=2, assertions=4'
-grep -Fq '{"type":"summary","label":"","suite":"tests/feedback/counts.goose","passed":4,"failed":0,"skipped":0,"pending":0,"approved":0,"functions":2,"iterations":3,"assertions":4,"seed":1}' "$out/counts.jsonl" || fail 'M9 JSON summary mismatch'
+grep -Fq '{"type":"summary","label":"native","suite":"tests/feedback/counts.goose","passed":4,"failed":0,"skipped":0,"pending":0,"approved":0,"functions":2,"iterations":3,"assertions":4,"seed":1}' "$out/counts.jsonl" || fail 'M9 JSON summary mismatch'
 must_line_count M9_json "$out/counts.jsonl" 5
-grep -Fq '<testsuite tests="4" failures="0" skipped="0" pending="0" approved="0" functions="2" iterations="3" assertions="4" suite="tests/feedback/counts.goose" label="">' "$out/counts.xml" || fail 'M9 JUnit counts mismatch'
+grep -Fq '<testsuite tests="4" failures="0" skipped="0" pending="0" approved="0" functions="2" iterations="3" assertions="4" suite="tests/feedback/counts.goose" label="native">' "$out/counts.xml" || fail 'M9 JUnit counts mismatch'
 run_status M9_check 0 ./goose-test check tests/feedback/counts.goose
 run_status M9_list 0 ./goose-test list tests/feedback/counts.goose
 must_line_count M9_list "$out/M9_list.log" 2
@@ -315,8 +315,8 @@ grep -Fq '{"name":"suite error","label":"debug","status":"fail","iterations":0,"
 grep -Fq '"type":"summary","label":"debug","suite":"tests/feedback/helper_bad.goose","passed":0,"failed":1' "$out/vcompile.jsonl" || fail 'R1 verify compile JSON missing debug summary'
 grep -Fq '<testcase name="suite error" classname="debug"><failure>suite failed before running (exit 3)</failure></testcase>' "$out/vcompile.xml" || fail 'R1 verify compile JUnit missing debug failure'
 run_status R1_timeout_report 124 ./goose-test run tests/hostile.goose --filter test_spin --timeout 1 --json "$out/timeout.jsonl" --junit "$out/timeout.xml"
-grep -Fq '{"name":"suite error","label":"","status":"fail","iterations":0,"ns":0,"message":"suite timed out after 1s"}' "$out/timeout.jsonl" || fail 'R1 timeout JSON missing failure event'
-grep -Fq '"type":"summary","label":"","suite":"tests/hostile.goose","passed":0,"failed":1' "$out/timeout.jsonl" || fail 'R1 timeout JSON missing summary'
+grep -Fq '{"name":"suite error","label":"native","status":"fail","iterations":0,"ns":0,"message":"suite timed out after 1s"}' "$out/timeout.jsonl" || fail 'R1 timeout JSON missing failure event'
+grep -Fq '"type":"summary","label":"native","suite":"tests/hostile.goose","passed":0,"failed":1' "$out/timeout.jsonl" || fail 'R1 timeout JSON missing summary'
 grep -Fq '<failure>suite timed out after 1s</failure>' "$out/timeout.xml" || fail 'R1 timeout JUnit missing failure'
 run_status R1_verify_rc 1 ./goose-test verify tests/feedback/verify_rc.goose --quiet --json "$out/vrc.jsonl" --junit "$out/vrc.xml"
 must_grep R1_verify_rc '[debug] 0 passed, 1 failed, 0 skipped'
@@ -327,11 +327,14 @@ rm -f .cache/goose/history/tests/feedback/history_union.goose.failed
 run_status R1_history_union 1 ./goose-test verify tests/feedback/history_union.goose --quiet
 must_grep R1_history_union '[debug] 0 passed, 1 failed'
 must_grep R1_history_union '[native] 1 passed, 0 failed'
-grep -Fqx 'history_union::test_backend_split' .cache/goose/history/tests/feedback/history_union.goose.failed || fail 'R1 verify history lost debug failure after native pass'
+grep -Fqx 'history_union::test_backend_split debug' .cache/goose/history/tests/feedback/history_union.goose.failed || fail 'R1 verify history lost debug failure after native pass'
 run_status R1_history_many 1 ./goose-test verify-many tests/feedback/history_union.goose --quiet
-grep -Fqx 'history_union::test_backend_split' .cache/goose/history/tests/feedback/history_union.goose.failed || fail 'R1 verify-many history lost debug failure after native pass'
+grep -Fqx 'history_union::test_backend_split debug' .cache/goose/history/tests/feedback/history_union.goose.failed || fail 'R1 verify-many history lost debug failure after native pass'
 run_status R1_history_replay 0 ./goose-test run tests/feedback/history_union.goose --failed --native --quiet
 must_grep R1_history_replay '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
+grep -Fqx 'history_union::test_backend_split debug' .cache/goose/history/tests/feedback/history_union.goose.failed || fail 'native replay erased a debug failure'
+run_status replay_default 1 ./goose-test run tests/feedback/history_union.goose --failed --quiet
+must_grep replay_default 'debug only'
 run_status R1_vm_filter 0 ./goose-test verify-many tests/feedback/counts.goose tests/feedback/labels.goose --filter test_plain --quiet
 must_grep R1_vm_filter 'aggregate: 2 passed, 0 failed, 0 skipped; 0 iterations; functions=2, assertions=2, pending=0, approved=0, suites=1'
 must_not_grep R1_vm_filter 'labels.goose'

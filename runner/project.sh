@@ -27,7 +27,7 @@ project_options() {
         esac
     done
     [[ $profile =~ ^[a-zA-Z0-9_-]+$ ]] || invalid 'invalid profile'
-    local known=0
+    local known=0 need_debug=0 need_native=0
     if [[ -f goose-test.conf ]]; then
         while IFS= read -r line || [[ -n $line ]]; do
             [[ -z $line || $line == '#'* ]] && continue
@@ -84,6 +84,8 @@ project_options() {
     done
     (( ${#candidates[@]} )) || invalid 'no Goose suites found'
     scanner_path
+    local -A owners=()
+    local last_file= id owner
     local keys pattern=${selector%%\[*} history
     keys=$("$scanner" --index "${candidates[@]}") || exit 3
     while read -r file item; do
@@ -92,8 +94,20 @@ project_options() {
         if [[ $pattern == *::* ]]; then [[ $item == "$pattern" ]] || continue
         else [[ $item == *"$pattern"* ]] || continue; fi
         if (( retry_previous )); then
-            history=.cache/goose/history/$file.failed
-            [[ -s $history ]] && grep -Eq "^${item}(\\[|$)" "$history" || continue
+            if [[ $last_file != "$file" ]]; then
+                last_file=$file; owners=()
+                history=.cache/goose/history/$file.failed
+                if [[ -s $history ]]; then
+                    while read -r id owner; do
+                        [[ -n $id ]] || continue
+                        id=${id%%\[*}
+                        owners[$id]+=" $owner"
+                    done <"$history"
+                fi
+            fi
+            [[ ${owners[$item]+set} ]] || continue
+            if [[ ${owners[$item]} == *debug* ]]; then need_debug=1; fi
+            if [[ ${owners[$item]} == *native* ]]; then need_native=1; fi
         fi
         [[ ${modules[$name]:-$file} == "$file" ]] || invalid "ambiguous module: $name"
         if [[ ! ${modules[$name]+yes} ]]; then files+=("$file"); modules[$name]=$file; fi
@@ -110,6 +124,12 @@ project_options() {
         exit 0
     fi
     [[ $format == text ]] || invalid '--format requires --list'
+    if (( retry_previous )) && [[ ! ${override[backend]+set} ]]; then
+        (( need_debug || need_native )) || invalid "unrecognized failure history, run a full suite first"
+        backends=()
+        if (( need_debug )); then backends+=(debug); fi
+        if (( need_native )); then backends+=(native); fi
+    fi
     if [[ $isolation == process ]]; then process_tasks
     elif [[ -n $selector ]]; then opts+=(--filter "$selector"); fi
 }
@@ -138,5 +158,6 @@ process_failure() {
     printf '{"name":"%s","label":"native","status":"fail","iterations":0,"ns":0,"message":"%s"}\n' "$id" "$reason" >"$tmp/$index.native.jsonl"
     printf '{"type":"summary","label":"native","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":1,"iterations":0,"assertions":0,"seed":%s}\n' "$f" "$seed_value" >>"$tmp/$index.native.jsonl"
     printf '<testsuite tests="1" failures="1" suite="%s"><testcase name="%s"><failure>%s</failure></testcase></testsuite>\n' "$f" "$id" "$reason" >"$tmp/$index.native.xml"
-    (flock 9; grep -Fxq "$id" "$history" 2>/dev/null || printf '\n%s\n' "$id" >>"$history") 9>"$history.lock"
+    printf 'fail %s\n' "$id" >"$tmp/$index.failure"
+    apply_history "$history" native "$tmp/$index.failure"
 }

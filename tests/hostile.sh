@@ -18,7 +18,7 @@ for backend in --debug --native; do
         grep -Fq 'xff' "$out/$f"
     done
     ./goose-test run tests/hostile.goose "$backend" --filter test_healthy
-    grep -qx 'hostile::test_bytes' .cache/goose/history/tests/hostile.goose.failed
+    grep -qx "hostile::test_bytes ${backend#--}" .cache/goose/history/tests/hostile.goose.failed
     reject run tests/hostile.goose "$backend" --filter test_empty --strict
     grep -q 'no assertions' "$out/log"
 done
@@ -100,7 +100,7 @@ for backend in --debug --native; do
     reject run tests/callbacks.goose "$backend"
     grep -q '1 passed, 5 failed, 1 skipped' "$out/log"
     grep -q 'incomplete callback' "$out/log"
-    grep -Fqx 'callbacks::test_generated_return[seed=1,case=1]' .cache/goose/history/tests/callbacks.goose.failed
+    grep -Fqx "callbacks::test_generated_return[seed=1,case=1] ${backend#--}" .cache/goose/history/tests/callbacks.goose.failed
     reject run tests/callbacks.goose "$backend" --failed --filter generated_return
     grep -q 'callbacks::test_generated_return\[seed=1,case=1\]' "$out/log"
     ./goose-test run tests/callbacks.goose "$backend" --filter legit_pass --strict
@@ -116,15 +116,15 @@ for backend in --debug --native; do
     rm -f "$history"
     reject run tests/property_history.goose "$backend" --seed 1
     grep -q 'property_history::test_property\[seed=1,case=1\]' "$out/log"
-    grep -Fqx 'property_history::test_property[seed=1,case=1]' "$history"
+    grep -Fqx "property_history::test_property[seed=1,case=1] ${backend#--}" "$history"
     reject run tests/property_history.goose "$backend" --seed 2
-    grep -Fqx 'property_history::test_property[seed=2,case=2]' "$history"
+    grep -Fqx "property_history::test_property[seed=2,case=2] ${backend#--}" "$history"
     ./goose-test run tests/property_history.goose "$backend" --seed 1 --case 0
-    grep -Fqx 'property_history::test_property[seed=1,case=1]' "$history"
-    grep -Fqx 'property_history::test_property[seed=2,case=2]' "$history"
+    grep -Fqx "property_history::test_property[seed=1,case=1] ${backend#--}" "$history"
+    grep -Fqx "property_history::test_property[seed=2,case=2] ${backend#--}" "$history"
     GT_PROPERTY_FIX=1 ./goose-test run tests/property_history.goose "$backend" --seed 1
     ! grep -q 'seed=1' "$history"
-    grep -Fqx 'property_history::test_property[seed=2,case=2]' "$history"
+    grep -Fqx "property_history::test_property[seed=2,case=2] ${backend#--}" "$history"
     reject run tests/property_history.goose "$backend" --failed --filter property
     grep -q -- '--seed 2 --case 2' "$out/log"
     GT_PROPERTY_FIX=2 ./goose-test run tests/property_history.goose "$backend" --seed 2 --case 2
@@ -134,12 +134,12 @@ for backend in --debug --native; do
     GT_PROPERTY_FIX=12 ./goose-test run tests/property_history.goose "$backend" --failed --filter property
     ! grep -q 'test_property' "$history"
     reject run tests/property_history.goose "$backend" --seed 2 --strict
-    grep -Fqx 'property_history::test_property[seed=2,case=2]' "$history"
+    grep -Fqx "property_history::test_property[seed=2,case=2] ${backend#--}" "$history"
     GT_PROPERTY_SMALL=1 ./goose-test run tests/property_history.goose "$backend" --seed 2 --strict --quiet
-    grep -Fqx 'property_history::test_property[seed=2,case=2]' "$history"
+    grep -Fqx "property_history::test_property[seed=2,case=2] ${backend#--}" "$history"
     GT_PROPERTY_SMALL=1 reject run tests/property_history.goose "$backend" --failed --strict --quiet
     grep -q 'stale selection' "$out/log"
-    grep -Fqx 'property_history::test_property[seed=2,case=2]' "$history"
+    grep -Fqx "property_history::test_property[seed=2,case=2] ${backend#--}" "$history"
     rm -f "$history"
 done
 cat >"$out/verify_fail.goose" <<'SUITE'

@@ -116,7 +116,8 @@ recorded cases stay unresolved and fail replay with a stale selection error.
   JUnit testcase instead of leaving missing or stale reports.
 - `--failed` reruns recorded failures. After `verify`, project `--both` and
   `verify-many`, a failure from either backend stays recorded until all backends
-  pass it. `run --approve` and `verify --approve` update snapshots and write one
+  that failed it pass it. With no explicit backend, replay selects the recorded
+  backends. A targeted pass clears history only for that backend. `run --approve` and `verify --approve` update snapshots and write one
   approval log entry per update.
 - `--jobs N`, `--suite-jobs N`, `--timeout SECONDS` and `--retries N` set limits.
 - `--isolation thread|suite|serial|process` overrides the config.

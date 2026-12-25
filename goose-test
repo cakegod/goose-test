@@ -91,21 +91,23 @@ emit_early_report() {
     [[ -z ${GOOSE_TEST_LABEL_OVERRIDE:-} ]] || return 0
     write_failure_report "${GT_LABEL:-}" "$source_file" "$seed" "$json" "$junit" "$rc" "$message"
 }
-# Union histories produced by parallel backends, then replace the real history.
-merge_histories() {
-    local dest=$1 source tmpf
-    shift
-    local -a sources=()
-    for source in "$@"; do [[ -f $source ]] && sources+=("$source"); done
-    (( ${#sources[@]} )) || return 0
-    mkdir -p "$(dirname -- "$dest")" || return 1
-    (
-        flock 9 || exit $?
-        tmpf=$(mktemp "${dest}.XXXXXX") || exit $?
-        { echo; awk 'NF' "${sources[@]}" | sort -u; } >"$tmpf" || { rm -f "$tmpf"; exit 1; }
-        mv -- "$tmpf" "$dest" || { rm -f "$tmpf"; exit 1; }
-    ) 9>"${dest}.lock"
-}
+# Each backend owns its failures. Merge completed work under the lock so
+# concurrent filters and process workers cannot overwrite unrelated results.
+apply_history() (
+    local path=$1 owner=$2 record=$3 next
+    mkdir -p "$(dirname "$path")" || exit 1
+    exec 9>"$path.lock" || exit 1
+    flock 9 || exit 1
+    next=$(mktemp "$path.XXXXXXXX") || exit 1
+    trap 'rm -f -- "$next"' EXIT
+    touch "$path" || exit 1
+    awk -v owner="$owner" '
+        NR==FNR { if ($1=="fail" || $1=="done") seen[$2]=$1; next }
+        NF && ($2!=owner || !($1 in seen)) {print}
+        END {for (id in seen) if (seen[id]=="fail") print id,owner}
+    ' "$record" "$path" | sort -u >"$next" || exit 1
+    mv -- "$next" "$path"
+)
 case $action in
     help|--help|-h) usage; exit 0;;
     --version) echo 'goose-test (Goose v2026.6 API)'; exit 0;;
@@ -202,13 +204,9 @@ if [[ $action == verify-many || $action == project ]]; then
         export GT_REPLAY_INPUT="$tmp/$index.previous"
         cp "$cache/history/$f.failed" "$GT_REPLAY_INPUT"
       fi
-      if [[ $isolation != process && -f "$cache/history/$f.failed" ]]; then
-        cp "$cache/history/$f.failed" "$tmp/$index.base.history"
-      fi
       for backend in "${backends[@]}"; do
         for ((attempt=0; attempt<=10#$retries; attempt++)); do
-          rm -f "$tmp/$index.$backend.jsonl" "$tmp/$index.$backend.xml" "$tmp/$index.$backend.history"
-          if [[ $isolation != process ]]; then export GT_HISTORY_OUT="$tmp/$index.$backend.history"; else unset GT_HISTORY_OUT || true; fi
+          rm -f "$tmp/$index.$backend.jsonl" "$tmp/$index.$backend.xml"
           rc=0; modeopt=--$backend
           GOOSE_TEST_LABEL_OVERRIDE=$backend "$0" run "$f" "$modeopt" "${opts[@]}" "${task[@]}" --json "$tmp/$index.$backend.jsonl" --junit "$tmp/$index.$backend.xml" >"$tmp/$index.$backend.log" 2>&1 || rc=$?
           (( rc == 1 || rc == 124 || rc == 137 )) || break
@@ -267,15 +265,6 @@ if [[ $action == verify-many || $action == project ]]; then
         fi
         merge_rc "$rc"
       done
-      if [[ $isolation != process ]]; then
-        hist_sources=()
-        for backend in "${backends[@]}"; do
-          if [[ -f "$tmp/$index.$backend.history" ]]; then hist_sources+=("$tmp/$index.$backend.history")
-          elif [[ -f "$tmp/$index.base.history" ]]; then hist_sources+=("$tmp/$index.base.history")
-          fi
-        done
-        merge_histories "$cache/history/$f.failed" "${hist_sources[@]}" || true
-      fi
       index=$((index + 1))
     done
     if [[ -n $agg_json ]]; then
@@ -400,11 +389,14 @@ cleanup() {
 }
 trap cleanup EXIT
 history="$cache/history/$source_file.failed"
-if ((failed)); then
-    [[ -f $history ]] || { echo "No previous run of $source_file" >&2; exit 2; }
-    cp "${GT_REPLAY_INPUT:-$history}" "$scratch/previous"
-elif [[ -f $history ]]; then
-    cp "$history" "$scratch/previous"
+selection=${GT_REPLAY_INPUT:-$history}
+if (( failed )) && [[ ! -s $selection ]]; then echo "No recorded failures for $source_file" >&2; exit 2; fi
+if [[ -s $selection ]]; then
+    # Freeze the selection for verify even when debug resolves the last failure.
+    { echo; awk 'NF {print $1}' "$selection" | sort -u; } >"$scratch/previous"
+    if (( failed )) && [[ $action == run && -z $backend_option ]] && grep -q ' debug$' "$selection"; then
+        if grep -q ' native$' "$selection"; then action=verify; else mode=serial; fi
+    fi
 fi
 if [[ $flags == *--fail-fast* ]]; then jobs=1; fi
 if [[ $flags == *--verbose* ]]; then export GT_VERBOSE=1; fi
@@ -462,17 +454,16 @@ prepare_wrap() {
 }
 run() {
     local backend=$1
-    local history_out=${GT_HISTORY_OUT:-$history}
-    if [[ -z ${GT_HISTORY_OUT:-} ]]; then mkdir -p "$(dirname "$history")"; fi
     run_completed=0
-    if [[ $action == verify ]]; then export GT_LABEL=$([[ $backend == serial ]] && echo debug || echo native)
-    elif [[ -n ${GOOSE_TEST_LABEL_OVERRIDE:-} ]]; then export GT_LABEL=$GOOSE_TEST_LABEL_OVERRIDE
-    else unset GT_LABEL || true; fi
+    export GT_LABEL=native
+    if [[ $backend == serial ]]; then GT_LABEL=debug; fi
+    local run_flags=$flags
+    if [[ $action == verify || -n ${GOOSE_TEST_LABEL_OVERRIDE:-} ]]; then run_flags+=" --tagged "; fi
     if ((approve)); then rm -f "$scratch/approvals.log"; fi
     export GOOSE_TEST_TMP="$PWD/$scratch/$backend"
     mkdir "$GOOSE_TEST_TMP" || return $?
     local record=$scratch/$backend.record
-    local args=("$action" "$filter" "$seed" "$selected" "$jobs" "$json" "$junit" "$record" "$failed" "$scratch/previous" "$flags" "${suite_args[@]}")
+    local args=("$action" "$filter" "$seed" "$selected" "$jobs" "$json" "$junit" "$record" "$failed" "$scratch/previous" "$run_flags" "${suite_args[@]}")
     local cmd rc=0
     if [[ -n ${GT_NATIVE_ARTIFACT:-} ]]; then
         [[ $action == run && $backend == parallel && $jobs == 1 ]] || return 2
@@ -570,15 +561,7 @@ run() {
                 cat "$scratch/approvals.log" >>"$cache/history/$source_file.approved" || exit $?
             ) 9>"$cache/history/$source_file.approved.lock" || return $?
         fi
-        base_history=$history
-        if [[ ! -f $base_history ]]; then : >"$scratch/history.base"; base_history="$scratch/history.base"; fi
-        (
-            flock 9 || exit $?
-            touch "$history_out" || exit $?
-            awk 'NR==FNR && $1=="complete" {next} NR==FNR {done[$2]=1; if ($1=="fail")print $2; next} NF && !($1 in done){print $1}' "$record" "$base_history" >"$scratch/next" || exit $?
-            { echo; sort -u "$scratch/next"; } >"$scratch/history" || exit $?
-            mv "$scratch/history" "$history_out" || exit $?
-        ) 9>"$history_out.lock" || return $?
+        apply_history "$history" "$GT_LABEL" "$record" || return 1
     fi
     run_completed=1
     return "$rc"
@@ -588,9 +571,7 @@ case $action in
   verify)
     debug_rc=0; native_rc=0
     final_json=$json; final_junit=$junit; verify_dir="$scratch/verify"
-    history_real="$cache/history/$source_file.failed"
     mkdir -p "$verify_dir" || exit $?
-    if [[ -f $history_real ]]; then cp "$history_real" "$verify_dir/base.history"; fi
     publish_verify() {
         if [[ -n $final_json ]]; then
             : >"$final_json"
@@ -610,27 +591,15 @@ case $action in
     }
     if [[ -n $final_json ]]; then json="$verify_dir/debug.jsonl"; fi
     if [[ -n $final_junit ]]; then junit="$verify_dir/debug.xml"; fi
-    export GT_HISTORY_OUT="$verify_dir/debug.history"
     run serial || debug_rc=$?
     if (( debug_rc == 124 || debug_rc == 137 || ( debug_rc != 0 && !run_completed ) )); then
         publish_verify || true
-        if [[ -f $verify_dir/debug.history ]]; then merge_histories "$history_real" "$verify_dir/debug.history" || true
-        elif [[ -f $verify_dir/base.history ]]; then merge_histories "$history_real" "$verify_dir/base.history" || true
-        fi
         exit "$debug_rc"
     fi
     if [[ -n $final_json ]]; then json="$verify_dir/native.jsonl"; fi
     if [[ -n $final_junit ]]; then junit="$verify_dir/native.xml"; fi
-    export GT_HISTORY_OUT="$verify_dir/native.history"
     run parallel || native_rc=$?
     publish_verify || exit $?
-    hist_sources=()
-    for backend in debug native; do
-        if [[ -f $verify_dir/$backend.history ]]; then hist_sources+=("$verify_dir/$backend.history")
-        elif [[ -f $verify_dir/base.history ]]; then hist_sources+=("$verify_dir/base.history")
-        fi
-    done
-    merge_histories "$history_real" "${hist_sources[@]}" || true
     status=0
     for r in "$debug_rc" "$native_rc"; do
         if (( r == 0 )); then :
