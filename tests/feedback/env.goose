@@ -3,23 +3,23 @@ import process from "../../process";
 // M6: ProcessOptions.environment overlays the ambient environment by default;
 // clear_environment replaces it.
 fn test_overlay(t: Test&) {
-    t.equal(t.env_or_skip("GT_BASE", "overlay input"), "kept");
-    let _, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""], ProcessOptions { environment: ["GT_OVERLAY=yes"] });
+    t.equal(t.env_or_skip("APP_BASE", "overlay input"), "kept");
+    let _, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$APP_BASE\""], ProcessOptions { environment: ["GT_OVERLAY=yes"] });
     t.equal(out, "yes|kept");
 }
 fn test_replace(t: Test&) {
-    let _, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""], ProcessOptions { environment: ["GT_OVERLAY=only"], clear_environment: true });
+    let _, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$APP_BASE\""], ProcessOptions { environment: ["GT_OVERLAY=only"], clear_environment: true });
     t.equal(out, "only|");
 }
 fn test_run_replace(t: Test&) {
-    let code, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""], ProcessOptions { environment: ["GT_OVERLAY=old"], clear_environment: true }, Exit.Raw);
+    let code, out, _ = t.command(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$APP_BASE\""], ProcessOptions { environment: ["GT_OVERLAY=old"], clear_environment: true }, Exit.Raw);
     t.equal(code, 0);
     t.equal(out, "old|");
 }
 fn test_empty_replace(t: Test&) {
-    let _, out, _ = t.command(["/usr/bin/printenv", "GT_BASE"], ProcessOptions { clear_environment: true }, Exit.Code { 1 });
+    let _, out, _ = t.command(["/usr/bin/printenv", "APP_BASE"], ProcessOptions { clear_environment: true }, Exit.Code { 1 });
     t.equal(out.len, 0);
-    let code, value, _ = t.command(["/usr/bin/printenv", "GT_BASE"], ProcessOptions {}, Exit.Raw);
+    let code, value, _ = t.command(["/usr/bin/printenv", "APP_BASE"], ProcessOptions {}, Exit.Raw);
     t.equal(code, 0);
     t.equal(value, "kept\n");
 }

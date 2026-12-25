@@ -121,7 +121,7 @@ must_grep m3_same_file_fail 'assertions_fail.goose:10: failure: expected same fi
 must_grep m3_same_file_fail 'have different device/inode [identity reason]'
 
 # M6: environment overlays ambient env; clear_environment replaces it.
-run_status M6_env 0 env GT_BASE=kept ./goose-test verify tests/feedback/env.goose --jobs 2 --verbose
+run_status M6_env 0 env APP_BASE=kept ./goose-test verify tests/feedback/env.goose --jobs 2 --verbose
 must_grep M6_env '[debug] 6 passed, 0 failed, 0 skipped'
 must_grep M6_env '[native] 6 passed, 0 failed, 0 skipped'
 run_status sandbox_options 0 ./goose-test run tests/feedback/sandbox.goose --native --quiet

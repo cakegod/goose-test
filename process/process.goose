@@ -3,6 +3,7 @@ import os;
 import testing from "../testing";
 import testing.fixtures;
 extern fn gt_spawn(argv: const u8[:], directory: const u8[:], input: const u8[:], environment: const u8[:], output: u8[:], errors: u8[:], sizes: i64[:], timeout: i64, clear_env: i32) -> i32;
+extern fn gt_error_text(out: u8[:]) -> i32;
 
 fn gt_packed_strings(t, strings: const (const u8[:])[:], label: u8[:], file: u8[:], line: i64) -> u8[>..] {
     var result: u8[>..] = [];
@@ -20,19 +21,35 @@ fn quote_arg(value: u8[:]) -> u8[>..] {
         if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' || c == '/' || c == ':') { simple = false; break; }
     }
     if simple { return str(value); }
+    let hex = "0123456789abcdef";
     out.push('\'');
     for c in value {
         if c == '\'' { out.append("'\\''"); }
+        else if c == '\n' { out.append("\\n"); }
+        else if c == '\r' { out.append("\\r"); }
+        else if c == '\t' { out.append("\\t"); }
+        else if c < 32 || c == 127 { out.append("\\x"); out.push(hex[c >> 4]); out.push(hex[c & 15]); }
         else { out.push(c); }
     }
     out.push('\'');
     return out;
 }
 fn argv_display(argv: const (const u8[:])[:]) -> u8[>..] {
+    let limit = 1024;
     var out: u8[>..] = [];
     for value, i in argv {
-        if i > 0 { out.push(' '); }
-        out.append(quote_arg(value));
+        var piece: u8[>..] = [];
+        if i > 0 { piece.push(' '); }
+        piece.append(quote_arg(value));
+        if out.len + piece.len > limit {
+            if out.len == 0 {
+                let keep = if limit < piece.len { limit } else { piece.len };
+                out.append(piece[..keep]);
+            }
+            format(out, " ... (", argv.len - i, " arguments truncated)");
+            break;
+        }
+        out.append(piece);
     }
     return out;
 }
@@ -44,19 +61,31 @@ fn env_display(environment: const (const u8[:])[:], clear: bool) -> u8[>..] {
     for value, i in environment {
         if i > 0 { out.append(", "); }
         let key, _, valid = split_once(value, '=');
-        out.append(if valid { quote_arg(key) } else { str("<invalid>") });
+        if valid { out.append(quote_arg(key)); }
+        else if valid_env_name(value) { out.append(quote_arg(value)); }
+        else { out.append("<invalid>"); }
     }
     out.push(']');
     return out;
+}
+fn preview_escape(out: u8[>..]&, data: u8[:]) {
+    let hex = "0123456789abcdef";
+    for c in data {
+        if c == '\n' { out.append("\\n"); }
+        else if c == '\r' { out.append("\\r"); }
+        else if c == '\t' { out.append("\\t"); }
+        else if c < 32 || c == 127 { out.append("\\x"); out.push(hex[c >> 4]); out.push(hex[c & 15]); }
+        else { out.push(c); }
+    }
 }
 fn stream_preview(data: u8[:], name: u8[:]) -> u8[>..] {
     let limit = 1024;
     var out: u8[>..] = [];
     format(out, name, " (", data.len, " bytes): ");
-    if data.len <= limit + 512 { out.append(data); return out; }
-    out.append(data[..limit]);
+    if data.len <= limit + 512 { preview_escape(out, data); return out; }
+    preview_escape(out, data[..limit]);
     format(out, "\n... [", data.len - limit - 512, " bytes omitted] ...\n");
-    out.append(data[data.len - 512..]);
+    preview_escape(out, data[data.len - 512..]);
     return out;
 }
 fn cwd_display(cwd: u8[:]) -> u8[>..] {
@@ -78,18 +107,48 @@ fn gt_failure_context(t, argv: const (const u8[:])[:], opts: ProcessOptions, out
     }
     return text;
 }
+fn valid_env_name(name: u8[:]) -> bool {
+    if name.len == 0 { return false; }
+    for c, i in name {
+        let alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+        let digit = i > 0 && c >= '0' && c <= '9';
+        if !alpha && !digit { return false; }
+    }
+    return true;
+}
+fn gt_env_strings(t, environment: const (const u8[:])[:], file: u8[:], line: i64) -> u8[>..] {
+    var result: u8[>..] = [];
+    for entry in environment {
+        let eq = find(entry, "=");
+        let name = if eq >= 0 { entry[..eq] } else { entry[..] };
+        if find(entry, "\0") >= 0 || !valid_env_name(name) {
+            t.gt_fail_raw(str("invalid environment entry: ", show(entry)), file, line);
+        }
+        result.append(entry); result.push(0);
+    }
+    return result;
+}
 fn gt_invoke_process(t, argv: const (const u8[:])[:], input: u8[:], cwd: u8[:], timeout_ms: i64, limit: i64, environment: const (const u8[:])[:], clear: bool, file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
-    if argv.len == 0 || argv[0].len == 0 || timeout_ms < 1 || timeout_ms > 86400000 || limit < 1 || find(cwd, "\0") >= 0 { t.gt_fail_raw("invalid command arguments", file, line); }
+    if argv.len == 0 || argv[0].len == 0 || timeout_ms < 1 || timeout_ms > 86400000 || limit < 1 || limit > 16777216 || find(cwd, "\0") >= 0 { t.gt_fail_raw("invalid command arguments", file, line); }
+    let packed_argv = gt_packed_strings(t, argv, "argument", file, line);
+    let packed_env = gt_env_strings(t, environment, file, line);
     var out: u8[>..] = []; var err: u8[>..] = [];
     out.resize(limit, 0); err.resize(limit, 0);
     var sizes = [0, 0];
-    let status = gt_spawn(gt_packed_strings(t, argv, "argument", file, line), str(cwd, "\0"), input, gt_packed_strings(t, environment, "environment", file, line), out, err, sizes, timeout_ms, if clear { 1 } else { 0 });
+    let status = gt_spawn(packed_argv, str(cwd, "\0"), input, packed_env, out, err, sizes, timeout_ms, if clear { 1 } else { 0 });
     if status == -4 { exit(124); }
-    if status == -1 { t.gt_fail_raw(str("cannot start or capture ", argv[0], "\n  argv: ", argv_display(argv), "\n  cwd: ", cwd_display(cwd), "\n  env: ", env_display(environment, clear), "\n  stdout (0 bytes): \n  stderr (0 bytes): "), file, line); }
+    if status == -1 {
+        var why: u8[>..] = []; why.resize(256, 0);
+        let n = gt_error_text(why);
+        let detail = if n > 0 { str(": ", why[..n]) } else { str("") };
+        t.gt_fail_raw(str("cannot start or capture ", argv[0], detail, "\n  argv: ", argv_display(argv), "\n  cwd: ", cwd_display(cwd), "\n  env: ", env_display(environment, clear), "\n  stdout (0 bytes): \n  stderr (0 bytes): "), file, line);
+    }
     return status as i64, str(out[..sizes[0]]), str(err[..sizes[1]]);
 }
 // Named arguments for integration tests. Environment entries overlay the
 // ambient environment by default; clear_environment selects replace mode.
+// Ambient GOOSE_TEST_*/GT_* runner keys are stripped. A bare NAME unsets a
+// key, duplicates keep the last entry, and limit is capped at 16 MiB/stream.
 struct ProcessOptions {
     input:             const u8[:]            = "",
     cwd:               const u8[:]            = "",

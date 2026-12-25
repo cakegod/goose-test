@@ -129,8 +129,23 @@ to 1. Both count once. `Exit.Raw` records no assertion. It exposes timeout
 as -2, output overflow as -3 and signals as -128 minus the signal number.
 
 `ProcessOptions` overlays the environment by default. `clear_environment: true`
-replaces it. Diagnostics hide environment values, though argv and captured
-output may contain sensitive text. `t.in_sandbox() { dir => ... };` scopes
-`dir.command`, `dir.fixture` and `dir.link(source, dest, Link.Hard)` or
-`Link.Symbolic`. Links inside the sandbox require sibling names.
-`t.preserve(path) { ... };` verifies unchanged contents even on `done_row()`.
+replaces it. Ambient `GOOSE_TEST_*` and `GT_*` runner variables are removed from
+children unless an explicit overlay sets them; other ambient variables are
+inherited. An entry without `=` (`"NAME"`) unsets that variable, `"NAME="` sets
+an empty value, and malformed names fail the test. Duplicate names use the last
+entry. Diagnostics hide environment values, though argv and captured output may
+contain sensitive text; control characters in previews are escaped. A bare
+command name uses the child environment's `PATH` (default `/bin:/usr/bin`), not
+the caller's `PATH`. `timeout_ms` is 1..86,400,000 and `limit` is 1..16 MiB per
+stream. A spawn failure reports the OS error. Children run in their own process
+group; a timeout or output overflow sends `SIGKILL` to that group without a
+`SIGTERM` grace period, so a descendant that calls `setsid` can escape. `Exit.Raw`
+records no assertion but still fails when a process cannot start.
+
+`t.in_sandbox() { dir => ... };` scopes `dir.command`, `dir.fixture` and
+`dir.link(source, dest, Link.Hard)` or `Link.Symbolic`. Links inside the sandbox
+require sibling names. `t.preserve(path) { ... };` verifies unchanged contents
+even on `done_row()`. `temp_dir` creates directories below the fixture root
+without following symbolic links; `Scratch.At` roots must not be symlinks.
+`read_fixture` and `path` require relative paths without `.` or `..` components.
+`binary` requires a regular executable file.

@@ -1,7 +1,9 @@
 import .control;
+extern fn gt_executable(path: const u8[:]) -> i32;
 fn binary(t, name: u8[:], site: Site = Site { src_file(), src_line() }) -> const u8[:] {
     var path: u8[>..] = [];
-    if !env(str("GOOSE_TEST_BINARY_", name), path) || !file_exists(path) { t.gt_fail_raw(str("missing binary: ", name), site.file, site.line); }
+    if !env(str("GOOSE_TEST_BINARY_", name), path) || path.len == 0 { t.gt_fail_raw(str("missing binary: ", name, " (GOOSE_TEST_BINARY_", name, " is not set)"), site.file, site.line); }
+    if gt_executable(str(path, "\0")) != 0 { t.gt_fail_raw(str("not an executable file: ", name, " (", path, ")"), site.file, site.line); }
     let start = t.binary_paths.len;
     t.binary_paths.append(path);
     return t.binary_paths[start..];

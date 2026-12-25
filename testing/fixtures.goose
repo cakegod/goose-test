@@ -1,23 +1,27 @@
+extern fn gt_mkdirs(root: const u8[:], relative: const u8[:]) -> i32;
 enum Scratch { Shared, Fresh, At { path: const u8[:] } }
 fn temp_dir(t, relative: u8[:] = "", scope: Scratch = Scratch.Shared, site: Site = Site { src_file(), src_line() }) -> u8[>..] {
     match scope {
         At dir => {
             if dir.path.len == 0 || find(dir.path, "\0") >= 0 { t.gt_fail_raw("invalid fixture root", site.file, site.line); }
-            if relative.len == 0 { return str(dir.path); }
+            if relative.len == 0 {
+                if gt_mkdirs(str(dir.path, "\0"), "\0") != 0 { t.gt_fail_raw(str("invalid fixture root: ", dir.path), site.file, site.line); }
+                return str(dir.path);
+            }
             return t.gt_make_dir(dir.path, relative, site.file, site.line);
         },
         _ => {},
     }
     var base: u8[>..] = [];
     if !env("GOOSE_TEST_TMP", base) || base.len == 0 { t.gt_fail_raw("missing scratch directory: GOOSE_TEST_TMP is not set", site.file, site.line); }
-    var name = str(base, "/case-", t.id);
-    if t.iteration >= 0 { format(name, "-row-", t.iteration, "-seed-", t.seed); }
-    if !make_dir(name) { t.gt_fail_raw(str("cannot create test directory: ", name), site.file, site.line); }
+    var rel = str("case-", t.id);
+    if t.iteration >= 0 { format(rel, "-row-", t.iteration, "-seed-", t.seed); }
     match scope { Fresh => {
-        format(name, "/", t.sandbox_id);
+        format(rel, "/", t.sandbox_id);
         t.sandbox_id++;
-        if is_dir(name) || !make_dir(name) { t.gt_fail_raw(str("cannot create fresh sandbox: ", name), site.file, site.line); }
     }, _ => {}, }
+    if gt_mkdirs(str(base, "\0"), str(rel, "\0")) != 0 { t.gt_fail_raw(str("cannot create test directory: ", base, "/", rel), site.file, site.line); }
+    var name = str(base, "/", rel);
     if relative.len > 0 { return t.gt_make_dir(name, relative, site.file, site.line); }
     return copy(name);
 }
@@ -51,18 +55,16 @@ fn gt_write(t, base: u8[:], relative: u8[:], data: u8[:], file: u8[:], line: i64
 }
 fn gt_make_dir(t, root: u8[:], relative: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     t.gt_check_fixture_path(relative, "temp_dir", file, line);
-    var current = str(root);
-    for component in split(relative, '/') {
-        let next = str(current, "/", component);
-        current = copy(next);
-        if !make_dir(current[..]) { t.gt_fail_raw(str("cannot create fixture directory: ", current), file, line); }
+    let full = str(root, "/", relative);
+    if root.len == 0 || find(root, "\0") >= 0 || gt_mkdirs(str(root, "\0"), str(relative, "\0")) != 0 {
+        t.gt_fail_raw(str("cannot create fixture directory: ", full), file, line);
     }
-    return current;
+    return full;
 }
 enum Base { Repo, Suite, Fixtures }
 fn path(t, base: Base, relative: u8[:] = "", site: Site = Site { src_file(), src_line() }) -> u8[>..] {
     if find(relative, "\0") >= 0 { t.gt_fail_raw("NUL in path", site.file, site.line); }
-    if starts_with(relative, "/") { return str(relative); }
+    if relative.len > 0 { t.gt_check_fixture_path(relative, "path", site.file, site.line); }
     var root: u8[>..] = [];
     if !(base == Base.Fixtures && env("GOOSE_TEST_FIXTURES", root) && root.len > 0)
         && !(base != Base.Repo && env("GOOSE_TEST_SOURCE_DIR", root) && root.len > 0)
@@ -74,6 +76,7 @@ fn path(t, base: Base, relative: u8[:] = "", site: Site = Site { src_file(), src
     return root;
 }
 fn read_fixture(t, relative: u8[:], site: Site = Site { src_file(), src_line() }) -> u8[>..] {
+    t.gt_check_fixture_path(relative, "fixture", site.file, site.line);
     let path = t.path(Base.Fixtures, relative, site);
     var data: u8[>..] = [];
     if !read_file(path, data) { t.gt_fail_raw(str("cannot read fixture: ", relative, " (", path, ")"), site.file, site.line); }

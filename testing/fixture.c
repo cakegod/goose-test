@@ -90,6 +90,45 @@ int32_t gt_same_file(Bytes left, Bytes right) {
     return (a.st_dev == b.st_dev && a.st_ino == b.st_ino) ? 0 : 1;
 }
 
+// Create a relative directory tree below an existing root without following
+// symbolic links. Empty relative names validate the root only.
+int32_t gt_mkdirs(Bytes root, Bytes relative) {
+    if (!root.len || root.data[root.len-1] || !relative.len || relative.data[relative.len-1]) return -1;
+    int dir = open(root.data, O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    if (dir < 0) return -1;
+    int result = -1;
+    if (relative.len == 1) { result = 0; goto done; }
+    char *path = strdup(relative.data);
+    if (!path) goto done;
+    char *part = path;
+    for (;;) {
+        char *slash = strchr(part, '/');
+        if (slash) *slash = 0;
+        if (!*part || !strcmp(part,".") || !strcmp(part,"..")) goto free_path;
+        if (mkdirat(dir,part,0700) && errno != EEXIST) goto free_path;
+        int next = openat(dir,part,O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        if (next < 0) goto free_path;
+        close(dir); dir = next;
+        if (!slash) break;
+        part = slash+1;
+    }
+    result = 0;
+free_path:
+    free(path);
+done:
+    close(dir);
+    return result;
+}
+
+// A configured binary must be a regular executable file. Directories and
+// permission-only files are rejected before spawning.
+int32_t gt_executable(Bytes path) {
+    if (!path.len || path.data[path.len-1]) return -1;
+    struct stat st;
+    if (stat(path.data, &st) || !S_ISREG(st.st_mode) || access(path.data, X_OK)) return -1;
+    return 0;
+}
+
 // Canonicalize the parent even for a not-yet-created snapshot. A final symlink
 // is ambiguous because reading follows it while an atomic rename replaces it.
 int32_t gt_snapshot_target(Bytes path, Bytes out) {
