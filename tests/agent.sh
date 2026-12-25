@@ -28,6 +28,17 @@ printf 'import testing;\nfn test_empty() {}\n' >tests/old.goose
 if "$runner" --list >log 2>&1; then exit 1; fi
 grep -Fq 'expected fn test_empty(t: Test&)' log
 rm tests/old.goose
+if command -v jq >/dev/null; then
+    line=$(grep -n 't.bytes_equal(' tests/agent.goose | cut -d: -f1)
+    probe=("$runner" regress tests/agent.goose --filter agent::test_upper --check "bytes_equal:$line" --binary app ./upper)
+    cp .cache/goose/history/tests/agent.goose.failed before
+    "${probe[@]}" /bin/cat
+    # A pass, an unrelated failed exit check or a missing implementation cannot prove coverage.
+    for candidate in ./upper /bin/false ./missing; do
+        if "${probe[@]}" "$candidate" >log 2>&1; then exit 1; fi
+    done
+    cmp before .cache/goose/history/tests/agent.goose.failed
+fi
 printf 'import testing;\nfn test_empty(t: Test&) {}\n' >tests/empty.goose
 bin=$("$runner" build tests/empty.goose)
 if "$bin" --exact empty::test_empty >log; then exit 1; fi

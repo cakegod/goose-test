@@ -32,6 +32,7 @@ usage() {
         echo '  --isolation thread|process|suite|serial  (process requires native)'
         echo '  --strict|--permissive --quiet|--verbose --timings --json FILE|- --junit FILE; see README for goose-test.conf'
         echo 'Usage: goose-test run|build|list|check|verify|verify-many SUITE.goose... [OPTIONS]'
+        echo 'Usage: goose-test regress SUITE.goose --filter suite::test_name --binary NAME GOOD BAD --check METHOD:LINE'
         echo 'Use --api for a runnable example, COMMAND --help for options and --version for the compiler version.'
         return
     fi
@@ -82,7 +83,7 @@ write_failure_report() {
     fi
     if [[ -n $xml_out ]]; then
         {
-            printf '<testsuite tests="1" failures="1" skipped="0" pending="0" approved="0" functions="0" iterations="0" assertions="0" suite="%s" label="%s">\n' "$suite" "$label"
+            printf '<testsuite tests="1" failures="1" skipped="0" pending="0" approved="0" functions="0" iterations="0" assertions="0" suite="%s" backend="%s">\n' "$suite" "$label"
             if [[ -n $label ]]; then printf '<testcase name="suite error" classname="%s"><failure>%s</failure></testcase>\n' "$label" "$message"
             else printf '<testcase name="suite error"><failure>%s</failure></testcase>\n' "$message"; fi
             printf '</testsuite>\n'
@@ -114,6 +115,7 @@ apply_history() (
 case $action in
     help|--help|-h) usage; exit 0;;
     --version) echo 'goose-test API 2 (Goose v2026.6)'; exit 0;;
+    regress) source "$here/runner/regress.sh"; exit 0;;
     --api) cat "$here/examples/agent.goose"; exit 0;;
     run|build|list|check|verify|verify-many)
         if [[ ${1:-} == --help || ${1:-} == -h ]]; then
@@ -411,6 +413,7 @@ cleanup() {
 trap cleanup EXIT
 history="$cache/history/$source_file.failed"
 selection=${GT_REPLAY_INPUT:-$history}
+if [[ -n ${GT_NO_HISTORY:-} ]]; then selection=/dev/null; fi
 if (( failed )) && [[ ! -s $selection ]]; then echo "No recorded failures for $source_file" >&2; exit 2; fi
 if [[ -s $selection ]]; then
     # Freeze the selection for verify even when debug resolves the last failure.
@@ -597,7 +600,7 @@ run() {
                 cat "$scratch/approvals.log" >>"$cache/history/$source_file.approved" || exit $?
             ) 9>"$cache/history/$source_file.approved.lock" || return $?
         fi
-        apply_history "$history" "$GT_LABEL" "$record" || return 1
+        if [[ -z ${GT_NO_HISTORY:-} ]]; then apply_history "$history" "$GT_LABEL" "$record" || return 1; fi
     fi
     run_completed=1
     return "$rc"

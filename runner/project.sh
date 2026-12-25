@@ -163,7 +163,7 @@ process_failure() {
     printf '[native] %s %s (exit %s)\n' "$reason" "$id" "$rc"
     printf '{"name":"%s","backend":"native","status":"fail","iterations":0,"ns":0,"message":"%s"}\n' "$id" "$reason" >"$tmp/$index.native.jsonl"
     printf '{"type":"summary","backend":"native","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":1,"iterations":0,"assertions":0,"seed":%s,"scope":"filtered","selected":1,"executed":1,"stale":0}\n' "$f" "$seed_value" >>"$tmp/$index.native.jsonl"
-    if [[ -n $agg_junit ]]; then printf '<testsuite tests="1" failures="1" suite="%s"><testcase name="%s"><failure>%s</failure></testcase></testsuite>\n' "$f" "$id" "$reason" >"$tmp/$index.native.xml"; fi
+    if [[ -n $agg_junit ]]; then printf '<testsuite tests="1" failures="1" suite="%s" backend="native"><testcase name="%s" classname="native"><failure>%s</failure></testcase></testsuite>\n' "$f" "$id" "$reason" >"$tmp/$index.native.xml"; fi
     printf 'fail %s\n' "$id" >"$tmp/$index.failure"
     apply_history "$history" native "$tmp/$index.failure"
 }

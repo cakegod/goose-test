@@ -61,6 +61,24 @@ automatically; no `main` is needed.
 
 Every test receives `t: Test&`. Use framework assertions so strict mode can count each check.
 
+## Prove a CLI regression
+
+Build one native test artifact, then swap only the executable resolved by
+`t.binary("app")`. Point `--check` to the assertion method and its line in the
+suite. This optional command uses jq.
+
+```sh
+goose-test --api >tests/agent.goose
+line=$(grep -n 't.bytes_equal(' tests/agent.goose | cut -d: -f1)
+goose-test regress tests/agent.goose --filter agent::test_upper \
+  --binary app ./upper /bin/cat --check "bytes_equal:$line"
+```
+
+The good implementation must pass. The bad implementation must run the same
+case IDs and fail only at that assertion. A timeout, setup error, unrelated
+assertion or a passing bad implementation fails the command. History is untouched.
+Use independent inputs and deterministic setup for both runs.
+
 ## Configuration
 
 Project mode (`goose-test` with no command) reads an optional `goose-test.conf`:
