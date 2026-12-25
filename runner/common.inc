@@ -27,7 +27,7 @@ fn run_one(id:i64,opts:Options&) -> Result {
         for entry in split(opts.history,'\n') {
             if !starts_with(entry,prefix) || !ends_with(entry,"]") {continue;}
             let inside=entry[prefix.len..entry.len-1];
-            if opts.retry {t.retries.insert(inside,true); t.retry_rows=true;}
+            if partial {t.retries.insert(inside,true); t.retry_rows=true;}
             if starts_with(inside,"seed=") {
                 let rest=inside[5..]; let comma=find(rest,",case=");
                 if comma>0 {
@@ -55,13 +55,13 @@ fn run_one(id:i64,opts:Options&) -> Result {
             t.failed=true;
             if t.selected<0 && t.retry.len==0 {
                 for retry in t.prior {
-                    if retry.seed==t.seed && retry.index>=0 && retry.index<index {t.verified.push(RetryCase {retry.seed,retry.index});}
+                    if t.in_generated && retry.seed==t.seed && retry.index>=0 && retry.index<index {t.verified.push(RetryCase {retry.seed,retry.index});}
                 }
             }
         }
         t.incomplete=false; t.iteration=-1; t.current_label=""; message.clear();
     }
-    if t.strict && message.len==0 && t.assertions==0 && t.rows.len==0 && t.verified.len==0 {
+    if t.strict && message.len==0 && t.assertions==0 && t.rows.len==0 {
         return Result {id:id,failed:true,skipped:false,pending:false,partial:partial,cases:t.checks,assertions:t.assertions,ns:ns,message:"no assertions",rows:copy(t.rows),verified:copy(t.verified),approvals:copy(t.approvals)};
     }
     return Result {id:id,failed:t.failed || (message.len!=0 && !t.skipped && !t.pending_outcome),skipped:t.skipped,pending:t.pending_outcome,partial:partial,cases:t.checks,assertions:t.assertions,ns:ns,message:diagnostic(message),rows:copy(t.rows),verified:copy(t.verified),approvals:copy(t.approvals)};

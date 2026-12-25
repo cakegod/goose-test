@@ -276,7 +276,7 @@ must_grep M13_fixtures '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1
 # M15: deterministic seed in failures, minimal non-monotone and multi-variable
 # counterexamples, boundary/pair/string/byte helpers.
 run_status M15_properties 0 ./goose-test run tests/feedback/properties.goose --native --quiet --seed 9
-must_grep M15_properties '6 passed, 0 failed, 0 skipped; 30 iterations; functions=1, assertions=32'
+must_grep M15_properties '13 passed, 0 failed, 0 skipped; 30 iterations; functions=8, assertions=32'
 must_grep M15_properties 'seed=9'
 run_status M15_shrink 1 ./goose-test run tests/feedback/shrink_fail.goose --native --seed 1 --quiet
 must_grep M15_shrink 'FAIL shrink_fail::test_int_range[seed=1,case=0]: shrink_fail.goose:3: --seed 1 --case 0: counterexample 13, shrunk to 1 (range 0..20)'

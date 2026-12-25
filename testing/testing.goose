@@ -20,6 +20,7 @@ root struct Test {
     prior:               RetryCase[>..]                = [],
     verified:            RetryCase[>..]                = [],
     timed:               bool                          = false,
+    has_generator:       bool                          = false,
     in_generated:        bool                          = false,
     case_start:          i64                           = 0,
     row_done:            bool                          = false,
@@ -67,7 +68,13 @@ fn execute<Body>(t: Test&, finalize: bool = true) -> u8[>..] {
         if t.expected_cases >= 0 && t.checks != t.expected_cases { return str("expected ", t.expected_cases, " cases, got ", t.checks); }
         if t.expected_assertions >= 0 && !has_exempt_row(t) && t.assertions != t.expected_assertions { return str("expected ", t.expected_assertions, " assertions, got ", t.assertions); }
     }
-    if t.iteration < 0 && (t.selected >= 0 || t.row_filter.len > 0 || t.retry.len > 0) && t.checks == 0 && t.verified.len == 0 { return str("no matching case"); }
+    if t.retry_rows && t.selected < 0 && t.row_filter.len == 0 && !t.failed && t.retries.count > 0 {
+        t.retries.each() { label, _ =>
+            t.rows.push(Row { id: RowId.Named { id: str(label), label: str(label) }, outcome: Outcome.Fail { message: "stale selection: recorded case did not run" } });
+        };
+        t.failed = true;
+    }
+    if !t.failed && (t.selected >= 0 || t.row_filter.len > 0 || t.retry.len > 0) && t.checks == 0 { return str("no matching case"); }
     return [];
 }
 fn has_exempt_row(t: Test&) -> bool {
@@ -153,8 +160,8 @@ fn context<Body>(t, key: u8[:], value) {
     t.callbacks++;
     let reason = execute(t, false) { Body(); };
     t.callbacks--;
-    if t.row_done { return "" from execute; }
     if reason.len > 0 { return str(reason, "\n", key, " = ", value) from execute; }
+    if t.row_done { return "" from execute; }
 }
 // Approved early exit from a row callback. A bare `return` still fails.
 fn done_row(t, file: u8[:] = src_file(), line: i64 = src_line()) {
@@ -172,7 +179,7 @@ fn xfail<Body>(t, reason: u8[:], file: u8[:] = src_file(), line: i64 = src_line(
     t.callbacks++;
     let message = execute(t, false) { Body(); };
     t.callbacks--;
-    if t.row_done { return "" from execute; }
+    if t.row_done { return message from execute; }
     if t.skipped { return message from execute; }
     if t.pending_outcome { return message from execute; }
     if message.len == 0 {
@@ -421,7 +428,8 @@ fn json_equal(t, actual: u8[:], expected: u8[:], reason: u8[:] = "", file: u8[:]
 fn temp_dir(t, relative: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
     var root: u8[>..] = [];
     if !env("GOOSE_TEST_TMP", root) || root.len == 0 { t.fail_raw("missing scratch directory: GOOSE_TEST_TMP is not set", file, line); }
-    let name = str(root, "/case-", t.id);
+    var name = str(root, "/case-", t.id);
+    if t.iteration >= 0 { format(name, "-row-", t.iteration, "-seed-", t.seed); }
     if !make_dir(name) { t.fail_raw(str("cannot create test directory: ", name), file, line); }
     if relative.len > 0 { return t.make_fixture_dir(name, relative, file, line); }
     return copy(name);
@@ -647,6 +655,7 @@ fn unique_label(t, label: u8[:], explicit: bool = false) -> u8[>..], u8[>..] {
 }
 fn run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file: u8[:] = src_file(), line: i64 = src_line()) {
     if t.iteration >= 0 { t.fail("nested case ranges are ambiguous", file, line); }
+    if t.has_generator { t.fail_raw("use separate test functions for rows and generated properties", file, line); }
     let i = t.seen; t.seen++;
     var allowed = t.selected < 0 || t.selected == i;
     if allowed && t.row_filter.len > 0 {
@@ -658,7 +667,7 @@ fn run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file: u
     if !allowed || (t.failed && t.fail_fast) { return; }
     if t.retry_rows {
         let retry_label: u8[>..] = if numeric { str(number) } else { str(id) };
-        if !t.retries.contains(retry_label) { return; }
+        if !t.retries.remove(retry_label[..]) { return; }
     }
     t.iteration = i; t.checks++;
     t.current_start = t.current_label.len;
@@ -726,11 +735,14 @@ fn cases_prefixed<Body>(t, prefix: u8[:], n: i64, file: u8[:] = src_file(), line
 }
 fn each_named<Body>(t, prefix: u8[:], items, file: u8[:] = src_file(), line: i64 = src_line()) { t.cases_prefixed(prefix, items.len, file, line) { i => Body(items[i]); }; }
 fn generated<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if t.row_filter.len > 0 { t.fail("use --case for generated properties", file, line); }
+    if t.has_generator || t.seen > 0 { t.fail_raw("use one generated property per test function", file, line); }
+    t.has_generator = true;
+    if t.row_filter.len > 0 { t.fail_raw("use --case for generated properties", file, line); }
     if n <= 0 { t.fail("empty parameter range", file, line); }
     if t.iteration >= 0 { t.fail("nested case ranges are ambiguous", file, line); }
     if t.selected >= 0 {
         if t.selected >= n { return; }
+        if t.retry_rows && !t.retries.remove(generated_label(t.seed, t.selected)) { return; }
         t.iteration = t.selected; t.checks++;
         let before = t.assertions;
         if t.timed { t.case_start = clock_ns(); }
@@ -745,11 +757,8 @@ fn generated<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) 
     if t.retry.len > 0 {
         if t.prior.len == 0 { return; }
         for retry in t.prior {
-            if retry.seed < 0 || retry.index < 0 { continue; }
-            if retry.index >= n {
-                t.verified.push(RetryCase { retry.seed, retry.index });
-                continue;
-            }
+            if retry.index >= n { continue; }
+            if !t.retries.remove(generated_label(retry.seed, retry.index)) { continue; }
             let previous = t.seed; t.seed = retry.seed;
             t.iteration = retry.index; t.checks++;
             let before = t.assertions;
@@ -775,7 +784,7 @@ fn generated<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) 
     }
     t.in_generated = false;
     for retry in t.prior {
-        if retry.seed == t.seed && retry.index >= 0 { t.verified.push(RetryCase { retry.seed, retry.index }); }
+        if retry.seed == t.seed && retry.index >= 0 && retry.index < n { t.verified.push(RetryCase { retry.seed, retry.index }); }
     }
 }
 fn property_rng(seed: i64, index: i64) -> rng {
@@ -788,7 +797,7 @@ fn random_inclusive(r: rng&, low: i64, high: i64) -> i64 {
 }
 fn property<Body>(t, n: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
     t.generated(n, file, line) { i =>
-        var r = rng { s: ((t.seed as u64) * 11400714819323198485) ^ (i as u64) ^ 0x1e3779b97f4a7c15 };
+        var r = property_rng(t.seed, i);
         Body(r);
     };
 }

@@ -90,7 +90,10 @@ timeout and retries:
 | `serial` | suite per backend | one at a time |
 | `process` | native function and its rows | `jobs` processes |
 
-Rows inside one function always run serially.
+Rows inside one function run serially with independent implicit scratch directories.
+Use one generated property per test function and keep tables in separate functions.
+This gives every generated case a unique function, seed and index. Unavailable
+recorded cases stay unresolved and fail replay with a stale selection error.
 
 ## Commands
 

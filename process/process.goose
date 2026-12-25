@@ -138,7 +138,10 @@ struct Sandbox { test: Test&, root: const u8[:] }
 fn in_sandbox<Body>(t, file: u8[:] = src_file(), line: i64 = src_line()) {
     let root = t.sandbox(file, line);
     var dir = Sandbox { t, root };
-    Body(dir);
+    t.callbacks++;
+    let message = execute(t, false) { Body(dir); };
+    t.callbacks--;
+    if message.len > 0 || t.row_done { return message from execute; }
 }
 fn put_fixture(dir, path: u8[:], data: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) { dir.test.write_fixture(dir.root, path, data, file, line); }
 fn preserve<Body>(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
@@ -146,9 +149,11 @@ fn preserve<Body>(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line
     if !read_file(path, before) { t.fail(str("cannot read file: ", path), file, line); }
     // Catch a non-local done_row in a nested execute boundary so the file
     // comparison still runs, then propagate the early exit to the caller.
+    t.callbacks++;
     let message = execute(t, false) { Body(); };
-    if message.len == 0 || t.row_done { t.file_equal(path, before, "", file, line); }
+    t.callbacks--;
     if message.len > 0 { return message from execute; }
+    t.file_equal(path, before, "", file, line);
     if t.row_done { return "" from execute; }
 }
 fn link_file(dir, source: u8[:], dest: u8[:], symbolic: bool, file: u8[:] = src_file(), line: i64 = src_line()) {

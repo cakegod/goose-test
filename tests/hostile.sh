@@ -136,10 +136,10 @@ for backend in --debug --native; do
     reject run tests/property_history.goose "$backend" --seed 2 --strict
     grep -Fqx 'property_history::test_property[seed=2,case=2]' "$history"
     GT_PROPERTY_SMALL=1 ./goose-test run tests/property_history.goose "$backend" --seed 2 --strict --quiet
-    ! grep -q 'seed=2' "$history"
-    reject run tests/property_history.goose "$backend" --seed 2 --strict
-    GT_PROPERTY_SMALL=1 ./goose-test run tests/property_history.goose "$backend" --failed --strict --quiet
-    ! grep -q 'seed=2' "$history"
+    grep -Fqx 'property_history::test_property[seed=2,case=2]' "$history"
+    GT_PROPERTY_SMALL=1 reject run tests/property_history.goose "$backend" --failed --strict --quiet
+    grep -q 'stale selection' "$out/log"
+    grep -Fqx 'property_history::test_property[seed=2,case=2]' "$history"
     rm -f "$history"
 done
 cat >"$out/verify_fail.goose" <<'SUITE'
@@ -175,3 +175,14 @@ fn test_reserved(t: Test&) { t.truth(true); }
 SUITE
 reject check "$out/json.goose"
 grep -q 'suite module name conflicts' "$out/log"
+for backend in --debug --native; do
+    reject run tests/feedback/contracts.goose "$backend" --strict
+    grep -Fq 'FAIL contracts::test_wrapped[one]' "$out/log"
+    grep -Fq 'case = 1' "$out/log"
+    grep -Fq 'FAIL contracts::test_bare: incomplete callback' "$out/log"
+    grep -Fq 'FAIL contracts::test_setup_only: no assertions' "$out/log"
+    grep -Fq '2 passed, 4 failed' "$out/log"
+    reject run tests/feedback/contracts.goose "$backend" --strict --filter 'test_duplicate_property[seed=1,case=1]'
+    grep -Fq 'use one generated property per test function' "$out/log"
+    grep -Fq '1 iterations' "$out/log"
+done

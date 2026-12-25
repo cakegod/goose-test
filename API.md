@@ -41,7 +41,8 @@ fn test_upper(t: Test&) {
 ```
 
 `t.each(values)` uses numbered rows just like `cases`. `t.fixture(relative, data)` and `t.temp_dir(relative)` share the
-per-test directory. Use explicit roots or `sandbox()` for fresh state per row.
+current row’s directory. Outside rows the directory belongs to the function.
+Use an explicit root to share state. Each call to `sandbox()` creates a fresh directory.
 `t.read_fixture(relative)` defaults to the suite directory unless `fixtures=`
 is configured. `t.binary("app")` resolves `binary.app=` or `GOOSE_TEST_BINARY_app`;
 it does not build the application. For compile-time inclusion use Goose’s `embed_file` with a literal path. See [project mode](README.md#configuration).
