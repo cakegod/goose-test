@@ -15,6 +15,11 @@ wrapper that supports `compiler-path`. Run the launcher from your project root.
 
 ## Quick start
 
+Run `goose-test --api` for a compilable API 2 reference. It includes a
+generic assertion helper and a CLI example. API 2 requires one `Test&`
+parameter on every test and removes the old aliases and positional overloads.
+
+
 Save this as `tests/math_checks.goose`:
 
 ```goose
@@ -52,8 +57,7 @@ automatically; no `main` is needed.
   Suites named `process.goose` or `testing.goose` and sibling files with those
   names work with short imports.
 - `t.fixture`, `t.temp_dir` and `t.sandbox` provide test directories.
-- `t.raw_args()` returns the suite arguments after `--`; `t.first_raw_arg()`
-  returns the first one or an empty string.
+- `t.raw_args()` returns the suite arguments after `--`.
 
 Every test receives `t: Test&`. Use framework assertions so strict mode can count each check.
 

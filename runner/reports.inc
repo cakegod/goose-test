@@ -31,7 +31,7 @@ fn xml(out:u8[>..]&, text:u8[:]) {
         else if c>=32 || c=='\n' || c=='\t' || c=='\r' {out.push(c);}
     }
 }
-fn report(backend:u8[:],suite:u8[:],label:u8[:],evidence:Evidence[:],bad:bool,skipped:bool,pending:bool,ns:i64,msg:u8[:],iterations:i64,jsonl:u8[>..]&,junit:u8[>..]&,want_json:bool,want_xml:bool) {
+fn report(backend:u8[:],suite:u8[:],label:u8[:],info:Evidence?,bad:bool,skipped:bool,pending:bool,ns:i64,msg:u8[:],iterations:i64,jsonl:u8[>..]&,junit:u8[>..]&,want_json:bool,want_xml:bool) {
     if want_json {
         jsonl.append("{\"name\":");json::format_string(jsonl,label);
         jsonl.append(",\"backend\":");json::format_string(jsonl,backend);
@@ -40,7 +40,7 @@ fn report(backend:u8[:],suite:u8[:],label:u8[:],evidence:Evidence[:],bad:bool,sk
         json::format_string(jsonl,msg);
         if bad {
             jsonl.append(",\"suite\":");json::format_string(jsonl,suite);
-            for info in evidence {
+            if info {
                 jsonl.append(",\"file\":");json::format_string(jsonl,diagnostic(info.file));
                 format(jsonl,",\"line\":",info.line,",\"check\":");json::format_string(jsonl,info.check);
                 if info.actual.len>0 || info.expected.len>0 {

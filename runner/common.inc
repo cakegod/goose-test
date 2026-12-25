@@ -17,11 +17,11 @@ fn load_prior(retry:bool)->u8[>..] {
     return prior;
 }
 let prior=load_prior(retry_mode);
-struct Options {timed:bool,retry:bool,seed:i64,selected:i64,fast:bool,strict:bool,allow_skipped:bool,label:u8[],history:u8[]}
+struct Options {timed:bool,retry:bool,seed:i64,selected:i64,fast:bool,strict:bool,allow_skipped:bool,collect:bool,label:u8[],history:u8[]}
 struct Result {id:i64,failed:bool,skipped:bool,pending:bool=false,partial:bool=false,unmatched:bool=false,cases:i64=0,assertions:i64=0,ns:i64=0,message:u8[]=[],rows:Row[]=[],evidence:Evidence[]=[],verified:RetryCase[]=[],snapshots:SnapshotCandidate[]=[]}
 fn run_one(id:i64,opts:Options&) -> Result {
     let partial=opts.retry && opts.history.len>0 && find(opts.history,str("\n",key(id),"\n"))<0;
-    var t=Test {timed:opts.timed,retry:if partial {opts.history[..]} else {""},row_filter:opts.label,fail_fast:opts.fast,strict:opts.strict,allow_skipped:opts.allow_skipped,name:key(id),id:id,seed:opts.seed,selected:opts.selected};
+    var t=Test {collect:opts.collect,timed:opts.timed,retry:if partial {opts.history[..]} else {""},row_filter:opts.label,fail_fast:opts.fast,strict:opts.strict,allow_skipped:opts.allow_skipped,name:key(id),id:id,seed:opts.seed,selected:opts.selected};
     if opts.history.len>0 {
         let prefix=str(key(id),"[");
         for entry in split(opts.history,'\n') {
@@ -51,7 +51,7 @@ fn run_one(id:i64,opts:Options&) -> Result {
             t.rows.push(Row {id:RowId.Named {id:generated_label(t.seed,index),label:generated_label(t.seed,index)},outcome:Outcome.Skip {message:copy(message)},ns:row_ns});
             t.skipped=false;
         } else {
-            t.rows.push(Row {id:RowId.Named {id:generated_label(t.seed,index),label:generated_label(t.seed,index)},outcome:Outcome.Fail {message:copy(message)},ns:row_ns,evidence:copy(t.evidence)});
+            t.rows.push(Row {id:RowId.Named {id:generated_label(t.seed,index),label:generated_label(t.seed,index)},outcome:Outcome.Fail {message:copy(message)},ns:row_ns});
             t.failed=true;
             if t.selected<0 && t.retry.len==0 {
                 for retry in t.prior {
@@ -131,7 +131,7 @@ fn start_suite(){
         sort(pending) {x,y=> durations[x]>durations[y] || (durations[x]==durations[y] && x<y)};
     }
     let want_json=a[6].len>0 && !enabled("--summary-only");
-    let opts=Options {enabled("--timings") || enabled("--verbose") || want_json || a[7].len>0,retry_mode,number(a[3]),number(a[4]),enabled("--fail-fast"),!enabled("--permissive"),enabled("--allow-skipped"),if bracket<0 {str("")} else {str(a[2][bracket+1..case_filter])},copy(prior)};
+    let opts=Options {enabled("--timings") || enabled("--verbose") || want_json || a[7].len>0,retry_mode,number(a[3]),number(a[4]),enabled("--fail-fast"),!enabled("--permissive"),enabled("--allow-skipped"),want_json,if bracket<0 {str("")} else {str(a[2][bracket+1..case_filter])},copy(prior)};
     schedule(pending,opts,jobs,results);
     var order:Result&?[total_tests]=[null;total_tests];
     for result in results {order[result.id] .= result;}
@@ -166,7 +166,7 @@ fn start_suite(){
     var count=0;
     let timing=enabled("--timings") || enabled("--verbose");let quiet=!enabled("--verbose");
     let backend=label[..];
-    fn emit(label:u8[:],bad:bool,skip_row:bool,pending_row:bool,ns:i64,msg:u8[:],iterations:i64,mark_done:bool,evidence:Evidence[:],unmatched:bool=false){
+    fn emit(label:u8[:],bad:bool,skip_row:bool,pending_row:bool,ns:i64,msg:u8[:],iterations:i64,mark_done:bool,evidence:Evidence?,unmatched:bool=false){
         count++;
         if want_json || a[7].len>0 {report(backend,suite_name,label,evidence,bad,skip_row,pending_row,ns,msg,iterations,jsonl,junit,want_json,a[7].len>0);}
         if unmatched || (bad && starts_with(msg,"stale selection:")) {stale++;}
@@ -183,18 +183,24 @@ fn start_suite(){
         if !r {if opts.fast {continue;} abort("missing result");}
         cases_count+=r.cases;
         assertion_count+=r.assertions;
-        for row in r.rows {
+        var sites:Evidence&?[>..]=[];
+        if r.evidence.len>0 {
+            sites.resize(r.rows.len+1,null);
+            for info in r.evidence {sites[info.row] .= info;}
+        }
+        fn site(index:i64)->Evidence? {if index>=sites.len {return null;} return sites[index];}
+        for row,row_index in r.rows {
             let bad=row_bad(row); let skip_row=row_skipped(row); let pending_row=row_pending(row);
             let failure=diagnostic(row_message(row));
             let row_ns=row.ns;
-            emit(str(key(id),"[",row_id(row),"]"),bad,skip_row,pending_row,row_ns,failure,1,true,row.evidence);
+            emit(str(key(id),"[",row_id(row),"]"),bad,skip_row,pending_row,row_ns,failure,1,true,site(row_index));
         }
         if approval_id==id {
-            emit(key(id),true,false,false,r.ns,diagnostic(approval_error),r.cases,false,r.evidence);
+            emit(key(id),true,false,false,r.ns,diagnostic(approval_error),r.cases,false,null);
             continue;
         }
         let parent_done=!r.partial && !r.pending && !r.skipped && !r.failed && bracket<0 && opts.selected<0 && !opts.fast;
-        if r.rows.len==0 || r.message.len>0 {emit(key(id),r.failed && !r.skipped && !r.pending,r.skipped,r.pending,r.ns,diagnostic(r.message),r.cases,parent_done,r.evidence,r.unmatched);}
+        if r.rows.len==0 || r.message.len>0 {emit(key(id),r.failed && !r.skipped && !r.pending,r.skipped,r.pending,r.ns,diagnostic(r.message),r.cases,parent_done,site(r.rows.len),r.unmatched);}
         else if parent_done {format(failures,"done ",key(id),"\n");}
         for verified in r.verified {format(failures,"done ",key(id),"[seed=",verified.seed,",case=",verified.index,"]\n");}
     }

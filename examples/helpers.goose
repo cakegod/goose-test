@@ -24,7 +24,7 @@ fn test_table(t: Test&) {
 }
 fn test_sandbox(t: Test&) {
     t.in_sandbox() { dir =>
-        dir.put_fixture("file", "original");
+        dir.fixture("file", "original");
         t.preserve(str(dir.root, "/file")) {
             let code, out, err = dir.run(["/bin/cat", "file"]);
             t.equal(code, 0); t.empty(err); t.equal(out, "original");
@@ -34,8 +34,8 @@ fn test_sandbox(t: Test&) {
 fn test_command_only(t: Test&) { let _, _ = t.expect(["/bin/true"], ProcessOptions {}); }
 fn test_links(t: Test&) {
     t.in_sandbox() { dir =>
-        dir.put_fixture("a", "old"); dir.hardlink("a", "b"); dir.symlink("a", "c");
-        dir.put_fixture("a", "new");
+        dir.fixture("a", "old"); dir.hardlink("a", "b"); dir.symlink("a", "c");
+        dir.fixture("a", "new");
         t.file_equal(str(dir.root, "/b"), "old"); t.file_equal(str(dir.root, "/c"), "new");
         t.expect_entries(dir.root, ["a", "b", "c"]);
     };

@@ -66,7 +66,7 @@ fn cwd_display(cwd: u8[:]) -> u8[>..] {
 }
 fn failure_context(t, argv: const (const u8[:])[:], opts: ProcessOptions, out: u8[:], err: u8[:]) -> u8[>..] {
     var text: u8[>..] = [];
-    let root = process_root(t);
+    let root = gt_root(t);
     format(text, "\n  argv: ", argv_display(argv), "\n  cwd: ", cwd_display(if root.len > 0 { root } else { opts.cwd }), "\n  env: ", env_display(opts.environment, opts.clear_environment));
     format(text, "\n  ", stream_preview(out, "stdout"));
     format(text, "\n  ", stream_preview(err, "stderr"));
@@ -97,19 +97,15 @@ struct ProcessOptions {
     environment:       const (const u8[:])[:] = [],
     clear_environment: bool                   = false,
 }
-fn process_root(t: Test&) -> const u8[:] { return ""; }
-fn process_root(dir: Sandbox&) -> const u8[:] { return dir.root; }
-fn process_test(t: Test&) -> Test& { return t; }
-fn process_test(dir: Sandbox&) -> Test& { return dir.test; }
 fn run(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
-    let t .= process_test(owner);
-    let root = process_root(owner);
+    let t .= gt_test(owner);
+    let root = gt_root(owner);
     if root.len > 0 && opts.cwd.len > 0 { t.fail_raw("sandbox already sets cwd", file, line); }
     let cwd = if root.len == 0 { opts.cwd } else { root };
     return t.invoke_process(argv, opts.input, cwd, opts.timeout_ms, opts.limit, opts.environment, opts.clear_environment, file, line);
 }
 fn checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64, reason: u8[:], file: u8[:], line: i64, check: u8[:] = "setup") -> u8[>..], u8[>..] {
-    let t .= process_test(owner);
+    let t .= gt_test(owner);
     if expected < 0 || expected > 255 { t.fail_raw("expected exit code in 0..255", file, line); }
     let status, out, err = owner.run(argv, opts, file, line);
     if status >= 0 && status == expected { return out, err; }
@@ -122,11 +118,11 @@ fn checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions, ex
     return out, err;
 }
 fn expect(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 0, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..], u8[>..] {
-    record(process_test(owner));
+    record(gt_test(owner));
     return owner.checked_process(argv, opts, expected, reason, file, line, "expect");
 }
 fn reject(owner, argv: const (const u8[:])[:], hint: u8[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 1, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
-    let t .= process_test(owner);
+    let t .= gt_test(owner);
     record(t);
     if expected < 1 || expected > 255 || hint.len == 0 { t.fail_raw("expected nonzero status and diagnostic", file, line); }
     let out, err = owner.checked_process(argv, opts, expected, reason, file, line, "reject");
@@ -134,7 +130,6 @@ fn reject(owner, argv: const (const u8[:])[:], hint: u8[:], opts: ProcessOptions
     if find(err, hint) < 0 { t.fail_raw(str("expected to contain ", show(hint), " in ", show(err[..]), note(reason)), file, line, "reject", show(err[..]), show(hint)); }
 }
 // Scope a directory to one block without holding an owning reference in Test.
-struct Sandbox { test: Test&, root: const u8[:] }
 fn in_sandbox<Body>(t, file: u8[:] = src_file(), line: i64 = src_line()) {
     let root = t.sandbox(file, line);
     var dir = Sandbox { t, root };
@@ -143,7 +138,6 @@ fn in_sandbox<Body>(t, file: u8[:] = src_file(), line: i64 = src_line()) {
     t.callbacks--;
     if message.len > 0 || t.row_done { return message from execute; }
 }
-fn put_fixture(dir, path: u8[:], data: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) { dir.test.write_fixture(dir.root, path, data, file, line); }
 fn preserve<Body>(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
     var before: u8[>..] = [];
     if !read_file(path, before) { t.fail(str("cannot read file: ", path), file, line); }

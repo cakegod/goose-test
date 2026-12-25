@@ -10,12 +10,13 @@ extern fn gt_entries(path: const u8[:], out: u8[:], sizes: i64[:]) -> i32;
 
 enum RowId { Named { id: u8[], label: u8[] }, Number { value: i64 } }
 enum Outcome { Pass, Skip { message: u8[] }, Fail { message: u8[] }, Pending { message: u8[] } }
-struct Evidence { file: u8[], line: i64, check: u8[], actual: u8[], expected: u8[], path: u8[], offset: i64 }
-struct Row { id: RowId.., outcome: Outcome.., ns: i64 = 0, evidence: Evidence[] = [] }
+struct Evidence { row: i64, file: u8[], line: i64, check: u8[], actual: u8[], expected: u8[], path: u8[], offset: i64 }
+struct Row { id: RowId.., outcome: Outcome.., ns: i64 = 0 }
 struct SnapshotCandidate { path: u8[], data: u8[] }
 struct RetryCase { seed: i64, index: i64 }
 root struct Test {
     evidence:            Evidence[>..]                 = [],
+    collect:             bool                          = false,
     binary_paths:        u8[>..]                       = [],
     label_counts:        dictionary<const u8[:], i64>  = dictionary<const u8[:], i64> {},
     reserved_labels:     u8[>..]                       = [],
@@ -136,7 +137,7 @@ fn fail_raw(t, reason: u8[:], source: u8[:] = src_file(), line: i64 = src_line()
     var suite: u8[>..] = [];
     let own = env("GOOSE_TEST_SUITE", suite) && (source == "goose_test_suite.goose" || suite == source || ends_with(suite, str("/", source)));
     let file = if own && source == "goose_test_suite.goose" { str(suite) } else { str(source) };
-    t.evidence.push(Evidence { if own { str(suite) } else { str(file) }, line, str(check), str(actual), str(expected), str(path), offset });
+    if t.collect { t.evidence.push(Evidence { t.rows.len, if own { str(suite) } else { str(file) }, line, str(check), str(actual), str(expected), str(path), offset }); }
     let current = t.current_label[t.current_start..];
     if t.iteration >= 0 {
         var prefix: u8[>..] = [];
@@ -550,7 +551,15 @@ fn write_fixture(t, root: u8[:], relative: u8[:], data: u8[:], file: u8[:] = src
     if find(root, "\0") >= 0 || gt_fixture(str(root, "\0"), str(relative, "\0"), data) != 0 { t.fail_raw(str("cannot write fixture: ", relative), file, line); }
     return str(root, "/", relative);
 }
-fn fixture(t, relative: u8[:], data: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
+struct Sandbox { test: Test&, root: const u8[:] }
+fn gt_root(t: Test&) -> const u8[:] { return ""; }
+fn gt_root(dir: Sandbox&) -> const u8[:] { return dir.root; }
+fn gt_test(t: Test&) -> Test& { return t; }
+fn gt_test(dir: Sandbox&) -> Test& { return dir.test; }
+fn fixture(owner, relative: u8[:], data: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
+    let t .= gt_test(owner);
+    let root = gt_root(owner);
+    if root.len > 0 { return t.write_fixture(root, relative, data, file, line); }
     return t.write_fixture(t.temp_dir("", file, line), relative, data, file, line);
 }
 fn binary(t, name: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> const u8[:] {
@@ -682,12 +691,6 @@ fn raw_args(t, file: u8[:] = src_file(), line: i64 = src_line()) -> u8[:][>..] {
     for i in all.len - count..all.len { out.push(all[i]); }
     return out;
 }
-fn first_raw_arg(t, file: u8[:] = src_file(), line: i64 = src_line()) -> const u8[:] {
-    let values = t.raw_args(file, line);
-    if values.len == 0 { return ""; }
-    return values[0];
-}
-
 fn encode_label(label: u8[:]) -> u8[>..] {
     let hex = "0123456789ABCDEF";
     var out: u8[>..] = [];
@@ -783,7 +786,7 @@ fn run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file: u
     if numeric {
         if t.pending_outcome { t.rows.push(Row { id: RowId.Number { value: number }, outcome: Outcome.Pending { message: copy(message) }, ns: ns }); }
         else if t.skipped { t.rows.push(Row { id: RowId.Number { value: number }, outcome: Outcome.Skip { message: copy(message) }, ns: ns }); }
-        else if message.len > 0 { t.rows.push(Row { id: RowId.Number { value: number }, outcome: Outcome.Fail { message: copy(message) }, ns: ns, evidence: copy(t.evidence) }); }
+        else if message.len > 0 { t.rows.push(Row { id: RowId.Number { value: number }, outcome: Outcome.Fail { message: copy(message) }, ns: ns }); }
         else { t.rows.push(Row { id: RowId.Number { value: number }, outcome: Outcome.Pass, ns: ns }); }
     } else {
         let row_id_value = id;
@@ -793,12 +796,11 @@ fn run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file: u
         } else if t.skipped {
             t.rows.push(Row { id: RowId.Named { id: str(row_id_value), label: str(row_display) }, outcome: Outcome.Skip { message: copy(message) }, ns: ns });
         } else if message.len > 0 {
-            t.rows.push(Row { id: RowId.Named { id: str(row_id_value), label: str(row_display) }, outcome: Outcome.Fail { message: copy(message) }, ns: ns, evidence: copy(t.evidence) });
+            t.rows.push(Row { id: RowId.Named { id: str(row_id_value), label: str(row_display) }, outcome: Outcome.Fail { message: copy(message) }, ns: ns });
         } else {
             t.rows.push(Row { id: RowId.Named { id: str(row_id_value), label: str(row_display) }, outcome: Outcome.Pass, ns: ns });
         }
     }
-    if t.evidence.len > 0 { t.evidence.clear(); }
     if message.len > 0 && !t.skipped && !t.pending_outcome { t.failed = true; }
     t.skipped = false; t.pending_outcome = false; t.iteration = -1; t.current_start = t.current_label.len;
 }
@@ -946,19 +948,19 @@ fn check_shrink<Value, Shrink, Accept>(t, input: Value, budget: i64 = 256, file:
     }
     fail_raw(t, str("--seed ", t.seed, ": counterexample ", show(input), ", shrunk to ", show(best)), file, line, "check_shrink");
 }
-// For monotone predicates, find the smallest nonnegative failing value.
-fn integer_property<Accept>(t, n: i64, upper: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
-    if upper <= 0 { t.fail_raw("expected positive upper bound", file, line); }
+// A monotone predicate permits binary search for the first failing value.
+fn check_int_monotone<Accept>(t, n: i64, low: i64, high: i64, file: u8[:] = src_file(), line: i64 = src_line()) {
+    if low > high { t.fail_raw("expected low <= high", file, line); }
     t.property(n, file, line) { r =>
-        let value = (rand_u64(r) % (upper as u64)) as i64;
+        let value = random_inclusive(r, low, high);
         record(t);
         if !Accept(value) {
-            var lo = 0; var hi = value;
+            var lo = low; var hi = value;
             while lo < hi {
-                let mid = lo + (hi - lo) / 2;
+                let mid = lo + (((hi as u64) - (lo as u64)) / 2) as i64;
                 if Accept(mid) { lo = mid + 1; } else { hi = mid; }
             }
-            fail_raw(t, str("counterexample ", value, ", shrunk to ", lo), file, line, "integer_property");
+            fail_raw(t, str("counterexample ", value, ", shrunk to ", lo), file, line, "check_int_monotone");
         }
     };
 }

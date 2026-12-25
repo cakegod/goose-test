@@ -32,7 +32,7 @@ usage() {
         echo '  --isolation thread|process|suite|serial  (process requires native)'
         echo '  --strict|--permissive --quiet|--verbose --timings --json FILE|- --junit FILE; see README for goose-test.conf'
         echo 'Usage: goose-test run|build|list|check|verify|verify-many SUITE.goose... [OPTIONS]'
-        echo 'Use goose-test COMMAND --help for options; --version for compiler compatibility.'
+        echo 'Use --api for a runnable example, COMMAND --help for options and --version for the compiler version.'
         return
     fi
     echo "Usage: goose-test $cmd SUITE.goose [OPTIONS]"
@@ -113,7 +113,8 @@ apply_history() (
 )
 case $action in
     help|--help|-h) usage; exit 0;;
-    --version) echo 'goose-test (Goose v2026.6 API)'; exit 0;;
+    --version) echo 'goose-test API 2 (Goose v2026.6)'; exit 0;;
+    --api) cat "$here/examples/agent.goose"; exit 0;;
     run|build|list|check|verify|verify-many)
         if [[ ${1:-} == --help || ${1:-} == -h ]]; then
             usage "$action"

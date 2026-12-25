@@ -38,6 +38,13 @@ fn parent(path: u8[:]) -> const u8[:] {
     }
     return ".";
 }
+fn signature(src: u8[:], start: i64, path: u8[:], name: u8[:]) {
+    var pos = start;
+    let open = token(src, pos); let arg = token(src, pos);
+    if open != "(" || arg.len == 0 || !ident(arg[0]) || token(src, pos) != ":" || token(src, pos) != "Test" || token(src, pos) != "&" || token(src, pos) != ")" || token(src, pos) != "{" {
+        abort(str(path, ": expected fn ", name, "(t: Test&) { ... }"));
+    }
+}
 fn main() {
     let a = args();
     if a.len > 2 && a[1] == "--index" {
@@ -60,6 +67,7 @@ fn main() {
                     let f = token(contents, cursor);
                     if starts_with(f, "test_") {
                         if found.get(f) { abort(str("duplicate test: ", f)); }
+                        signature(contents, cursor, path, f);
                         found.insert(f, true);
                         print(path, " ", module, "::", f);
                     }
@@ -139,7 +147,7 @@ fn main() {
                     else if tok == "." && receiver.len > 0 && previous == receiver && !is_generic {
                         var next = i;
                         let member = token(src, next);
-                        if token(src, next) == "(" && find(" fail fail_raw truth equal not_equal skip contains excludes empty nonempty starts_with ends_with approx json_equal bytes_equal file_equal same_file snapshot pending xfail done_row context contains_item excludes_item same_items same_set less greater in_range expect_entries expect_assertions expect_cases record is_some is_none require_some is_false sorted unique same_multiset file_exists dir_exists exists absent sandbox temp_dir fixture make_fixture_dir fixture_path read_fixture copy_fixture write_fixture binary named named_id each each_named cases cases_prefixed generated ", str(" ", member, " ")) >= 0 {
+                        if token(src, next) == "(" && find(" fail fail_raw truth equal not_equal skip contains excludes empty nonempty starts_with ends_with approx json_equal bytes_equal file_equal same_file snapshot pending xfail done_row context contains_item excludes_item same_items same_set less greater in_range expect_entries expect_assertions expect_cases record is_some is_none require_some is_false sorted unique same_multiset file_exists dir_exists exists absent sandbox temp_dir fixture make_fixture_dir fixture_path read_fixture copy_fixture write_fixture binary named named_id each each_named cases cases_prefixed generated property property_pair property_bytes check_shrink check_int_monotone check_int_boundaries check_int_range check_int_pair check_bytes run expect reject in_sandbox preserve symlink_path hardlink_path env_required env_lines raw_args repo_path entry_names ", str(" ", member, " ")) >= 0 {
                             boundary.clear(); boundary.append(member);
                         }
                     }
@@ -153,6 +161,7 @@ fn main() {
                 continue;
             }
             if found.get(f) { abort(str("duplicate test: ", f)); }
+            signature(src, i, a[1], f);
             found.insert(f, true);
             for c in src[offset..i] { if c == '\n' { line++; } } offset = i;
             format(names, "if id==", n, " {return \"", a[2], "::", f, " (", a[1], ":", line, ")\";}\n");

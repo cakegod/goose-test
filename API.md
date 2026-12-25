@@ -25,6 +25,14 @@ they take quadratic time and don't require a hash function. `require_some`
 returns a borrowed reference, not a copy. Use `let field .= t.require_some(json::member(row, "fields"));`
 for self-referential nodes. A present JSON null is still a present reference.
 
+## Generated inputs
+
+Use one `generated(n)` or property block per function. Keep table rows in
+separate functions. `check_int_monotone(n, low, high)` uses binary search
+for a predicate that changes from true to false once. Use
+`check_int_range(n, low, high)` for arbitrary predicates. Both ranges are
+inclusive. A stale case fails replay until that case runs successfully.
+
 ## Tables, files and applications
 
 ```goose
@@ -85,7 +93,7 @@ t.reject(argv, "invalid option", opts, 1);
 
 `run` returns status without asserting it. `expect` checks a normal exit;
 `reject` also checks for empty stdout and a diagnostic in stderr.
-The same three methods work on the directory passed to `in_sandbox`.
+The same three methods and `dir.fixture(relative, data)` work inside `in_sandbox`.
 Use `t.write_fixture(root, relative, data)` for an explicit directory.
 Setup operations do not count as assertions. Each `expect` or `reject` counts once.
 `run` and `expect` take an optional `ProcessOptions` after argv. For `reject`

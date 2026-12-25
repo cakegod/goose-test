@@ -3,7 +3,7 @@ import process from "../../process";
 // Sandbox run honors ProcessOptions environment mode and signed status.
 fn test_sandbox_options(t: Test&) {
     t.in_sandbox() { dir =>
-        dir.put_fixture("file", "data");
+        dir.fixture("file", "data");
         let code, out, err = dir.run(["/bin/cat", "file"]);
         t.equal(code, 0);
         t.equal(out, "data");

@@ -1,4 +1,4 @@
 import testing from "../testing";
 fn test_range(t: Test&) {
-    t.integer_property(100, 100000) { n => n < 17 };
+    t.check_int_monotone(100, 0, 99999) { n => n < 17 };
 }

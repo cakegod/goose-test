@@ -67,19 +67,19 @@ must_grep B1_collision '1 passed, 0 failed, 0 skipped; 0 iterations'
 run_status B1_package 0 ./goose-test run tests/feedback/process.goose --native --quiet
 must_grep B1_package '1 passed, 0 failed, 0 skipped; 0 iterations'
 
-# B2, B3, B4: private same_json, ProcessOptions/Command and put_fixture/put
+# B2, B3, B4: private same_json, ProcessOptions/Command and fixture/put
 # must not collide with project helpers in imported packages.
 run_status B2_B3_B4_imports 0 ./goose-test run tests/feedback/imports.goose --native --quiet
 must_grep B2_B3_B4_imports '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=5'
 
-# M1: suite argv after -- reach t.raw_args()/first_raw_arg() on both backends,
+# M1: suite argv after -- reach t.raw_args() on both backends,
 # and the runner passes the trailing count, not a fixed argv layout.
 run_status M1_args 0 ./goose-test verify tests/feedback/args.goose --jobs 2 --verbose -- alpha 'beta gamma'
 must_grep M1_args '[debug] 1 passed, 0 failed, 0 skipped'
 must_grep M1_args '[native] 1 passed, 0 failed, 0 skipped'
 run_status M1_args_empty 0 ./goose-test verify tests/feedback/args_empty.goose --jobs 2 --verbose
-must_grep M1_args_empty '[debug] 1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=2'
-must_grep M1_args_empty '[native] 1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=2'
+must_grep M1_args_empty '[debug] 1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
+must_grep M1_args_empty '[native] 1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
 
 # M2: t.fail records one assertion and --strict accepts a fail-only test.
 run_status M2_failcount 1 ./goose-test run tests/feedback/failcount.goose --debug --strict --quiet
