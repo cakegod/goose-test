@@ -42,24 +42,48 @@ static int same_env_key(const char *a, const char *b) {
     return ae - a == be - b && !strncmp(a, b, ae - a);
 }
 
-// Overlay packed NAME=VALUE entries on the ambient environment. Entries in
-// env replace matching ambient keys. The returned vector borrows both inputs.
-static char **overlay_env(Bytes env) {
+// Build the child environment from ambient entries (unless clear_env) and the
+// packed NAME=VALUE entries. Entries in env replace matching ambient keys, and
+// the last duplicate key wins. The result borrows the input storage.
+static char **build_env(Bytes env, int32_t clear_env) {
     size_t ambient = 0;
-    while (environ[ambient]) ambient++;
+    if (!clear_env) while (environ[ambient]) ambient++;
     size_t extra = 0;
     for (int64_t i = 0; i < env.len; i += strlen(env.data+i)+1) extra++;
     char **v = calloc(ambient + extra + 1, sizeof(*v));
     if (!v) return NULL;
     size_t n = 0;
-    for (size_t i = 0; i < ambient; i++) {
-        int replaced = 0;
-        for (int64_t j = 0; j < env.len; j += strlen(env.data+j)+1)
-            if (same_env_key(environ[i], env.data+j)) { replaced = 1; break; }
-        if (!replaced) v[n++] = environ[i];
+    if (!clear_env) {
+        for (size_t i = 0; i < ambient; i++) {
+            int replaced = 0;
+            for (int64_t j = 0; j < env.len; j += strlen(env.data+j)+1)
+                if (same_env_key(environ[i], env.data+j)) { replaced = 1; break; }
+            if (!replaced) v[n++] = environ[i];
+        }
     }
-    for (int64_t j = 0; j < env.len; j += strlen(env.data+j)+1) v[n++] = env.data+j;
+    for (int64_t j = 0; j < env.len; j += strlen(env.data+j)+1) {
+        int shadowed = 0;
+        for (int64_t k = j + strlen(env.data+j) + 1; k < env.len; k += strlen(env.data+k)+1)
+            if (same_env_key(env.data+j, env.data+k)) { shadowed = 1; break; }
+        if (!shadowed) v[n++] = env.data+j;
+    }
     return v;
+}
+
+static int high_fd(int fd) {
+    if (fd < 0) return -1;
+    if (fd >= 3) return fd;
+    int moved = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+    close(fd);
+    return moved;
+}
+
+static int open_pipe(int fds[2]) {
+    if (pipe2(fds, O_CLOEXEC)) return -1;
+    fds[0] = high_fd(fds[0]);
+    if (fds[0] < 0) return -1;
+    fds[1] = high_fd(fds[1]);
+    return fds[1] < 0 ? -1 : 0;
 }
 
 int32_t gt_spawn(Bytes args, Bytes cwd, Bytes input, Bytes env, Bytes out,
@@ -80,7 +104,7 @@ int32_t gt_spawn(Bytes args, Bytes cwd, Bytes input, Bytes env, Bytes out,
     used.data[0] = used.data[1] = 0;
     char **argv = unpack(args);
     char *empty[] = {NULL};
-    char **envp = env.len ? (clear_env ? unpack(env) : overlay_env(env))
+    char **envp = env.len ? build_env(env, clear_env)
                           : (clear_env ? empty : environ);
     int fd[6] = {-1,-1,-1,-1,-1,-1}, rc = -1, status;
     pid_t pid = -1;
@@ -88,8 +112,8 @@ int32_t gt_spawn(Bytes args, Bytes cwd, Bytes input, Bytes env, Bytes out,
     posix_spawnattr_t attr;
     if (!argv || !envp || posix_spawn_file_actions_init(&actions)) goto end;
     if (posix_spawnattr_init(&attr)) goto free_actions;
-    fd[0] = memfd_create("goose-test-input", MFD_CLOEXEC);
-    if (fd[0] < 3 || pipe2(fd+1, O_CLOEXEC) || pipe2(fd+3, O_CLOEXEC)) goto cleanup;
+    fd[0] = high_fd(memfd_create("goose-test-input", MFD_CLOEXEC));
+    if (fd[0] < 0 || open_pipe(fd+1) || open_pipe(fd+3)) goto cleanup;
     if (input.len) {
         int64_t written = 0;
         while (written < input.len) {

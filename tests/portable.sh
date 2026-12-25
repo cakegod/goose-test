@@ -60,6 +60,18 @@ grep -q '2 passed, 0 failed' log
 )
 (
 cd "$project"
+cat >tests/process_stdin.goose <<'GOOSE'
+import testing;
+import process;
+fn test_true(t: Test&) { let _, _ = t.expect(["/bin/true"], ProcessOptions {}); }
+GOOSE
+bin=$("$runner" build tests/process_stdin.goose)
+bash -c 'exec 0<&-; "$1" --exact process_stdin::test_true' _ "$bin" >log
+grep -q '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1' log
+rm tests/process_stdin.goose
+)
+(
+cd "$project"
 rm tests/bad.goose
 unset GOOSE_TEST_BINARY_echo
 cat >goose-test.conf <<'CONF'

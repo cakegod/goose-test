@@ -25,6 +25,13 @@ fn test_empty_replace(t: Test&) {
     t.equal(code, 0);
     t.equal(value, "kept\n");
 }
+fn test_duplicate_environment(t: Test&) {
+    let clear_out, _ = t.expect(["/usr/bin/env"], ProcessOptions { environment: ["GT_DUP=first", "GT_DUP=second"], clear_environment: true });
+    t.equal(clear_out, "GT_DUP=second\n");
+    let out, _ = t.expect(["/bin/sh", "-c", "printf '%s|%s' \"$GT_DUP\" \"$(env | grep -c '^GT_DUP=')\""],
+        ProcessOptions { environment: ["GT_DUP=first", "GT_DUP=second"] });
+    t.equal(out, "second|1");
+}
 fn test_preview(t: Test&) {
     var data: u8[>..] = [];
     for size in [1024, 1025, 1200, 1535, 1536, 1537] {

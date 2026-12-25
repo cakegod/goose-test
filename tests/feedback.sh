@@ -123,8 +123,8 @@ must_grep m3_same_file_fail 'have different device/inode [identity reason]'
 # M6: environment overlays ambient env; clear_environment replaces; legacy
 # command() keeps replace semantics.
 run_status M6_env 0 env GT_BASE=kept ./goose-test verify tests/feedback/env.goose --jobs 2 --quiet
-must_grep M6_env '[debug] 5 passed, 0 failed, 0 skipped'
-must_grep M6_env '[native] 5 passed, 0 failed, 0 skipped'
+must_grep M6_env '[debug] 6 passed, 0 failed, 0 skipped'
+must_grep M6_env '[native] 6 passed, 0 failed, 0 skipped'
 
 # M7: t.expect failures show argv, cwd, env mode, stdout/stderr, bounded tail
 # with explicit omitted-byte marker, and preserved scratch with --keep-failed.
