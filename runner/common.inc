@@ -210,7 +210,7 @@ fn start_suite(){
         if !write_file(a[6],jsonl) {abort(a[6]);}
     }
     var label_xml:u8[>..]=[]; xml(label_xml,label);
-    if a[7].len>0 && !write_file(a[7],str("<testsuite tests=\"",count,"\" failures=\"",failed,"\" skipped=\"",skipped,"\" pending=\"",pending_count,"\" approved=\"",approval_count,"\" functions=\"",function_count,"\" iterations=\"",cases_count,"\" assertions=\"",assertion_count,"\" suite=\"",suite_xml,"\" label=\"",label_xml,"\">\n",junit,"</testsuite>\n")) {abort(a[7]);}
+    if a[7].len>0 && !write_file(a[7],str("<testsuite tests=\"",count,"\" failures=\"",failed,"\" skipped=\"",skipped+pending_count,"\" pending=\"",pending_count,"\" approved=\"",approval_count,"\" functions=\"",function_count,"\" iterations=\"",cases_count,"\" assertions=\"",assertion_count,"\" suite=\"",suite_xml,"\" label=\"",label_xml,"\">\n",junit,"</testsuite>\n")) {abort(a[7]);}
     if approval_paths.len>0 {
         var log:u8[>..]=[];
         if env("GOOSE_TEST_APPROVE_LOG",log) && log.len>0 {

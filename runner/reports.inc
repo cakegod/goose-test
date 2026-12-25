@@ -45,8 +45,8 @@ fn report(label:u8[:],bad:bool,skipped:bool,pending:bool,ns:i64,msg:u8[:],iterat
         if backend.len>0 {junit.append(" classname=\"");xml(junit,backend);junit.append("\"");}
         junit.append(">");
         if bad {junit.append("<failure>");xml(junit,msg);junit.append("</failure>");}
-        if skipped {junit.append("<skipped type=\"skip\" message=\"");xml(junit,msg);junit.append("\"/>");}
-        if pending {junit.append("<skipped type=\"pending\" message=\"");xml(junit,msg);junit.append("\"/>");}
+        else if skipped {junit.append("<skipped type=\"skip\" message=\"");xml(junit,msg);junit.append("\"/>");}
+        else if pending {junit.append("<skipped type=\"pending\" message=\"");xml(junit,msg);junit.append("\"/>");}
         junit.append("</testcase>\n");
     }
 }

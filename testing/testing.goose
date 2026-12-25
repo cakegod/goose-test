@@ -162,10 +162,12 @@ fn xfail<Body>(t, reason: u8[:], file: u8[:] = src_file(), line: i64 = src_line(
     let message = execute(t, false) { Body(); };
     t.callbacks--;
     if t.row_done { return "" from execute; }
-    if !t.pending_outcome && message.len == 0 {
+    if t.skipped { return message from execute; }
+    if t.pending_outcome { return message from execute; }
+    if message.len == 0 {
         return str(file, ":", line, ": failure: unexpected pass (XPASS): ", reason) from execute;
     }
-    t.pending_outcome = !t.pending_outcome;
+    t.pending_outcome = true;
     let newline = find(message, "\n");
     let end = if newline < 0 { message.len } else { newline };
     return str("pending: ", reason, " (", message[..end], ")", message[end..]) from execute;

@@ -363,6 +363,7 @@ must_grep m7_pending 'PENDING pending::test_pending: not ready'
 must_grep m7_pending 'PENDING pending::test_xfail: pending: known bug (pending.goose:4: failure: expected 2, got 3)'
 must_grep m7_pending '0 passed, 0 failed, 0 skipped; 0 iterations; functions=2, assertions=1, pending=2'
 grep -Fq '"status":"pending"' "$out/pending.jsonl" || fail 'm7 JSON missing pending status'
+grep -Fq '<testsuite tests="2" failures="0" skipped="2" pending="2"' "$out/pending.xml" || fail 'm7 JUnit skipped count must include pending'
 grep -Fq '<skipped type="pending" message="not ready"/>' "$out/pending.xml" || fail 'm7 JUnit missing pending status'
 if grep -Fq '"status":"pass"' "$out/pending.jsonl"; then fail 'm7 pending was counted as pass'; fi
 run_status m7_allow 0 ./goose-test run tests/feedback/pending.goose --debug --quiet --allow-skipped
@@ -370,6 +371,16 @@ run_status m7_fail 1 ./goose-test run tests/feedback/pending.goose --debug --qui
 must_grep m7_fail 'FAILED: skipped/pending outcomes are not allowed by --fail-on-skipped'
 run_status m7_xpass 1 ./goose-test run tests/feedback/xpass.goose --debug --quiet
 must_grep m7_xpass 'unexpected pass (XPASS): should fail'
+run_status xfail_edges 4 ./goose-test run tests/feedback/xfail_edges.goose --native --quiet --json "$out/xfail_edges.jsonl" --junit "$out/xfail_edges.xml"
+must_grep xfail_edges 'SKIP xfail_edges::test_xf_skip: skip inside'
+must_grep xfail_edges 'PENDING xfail_edges::test_xf_pending: pending inside'
+must_grep xfail_edges 'SKIP xfail_edges::test_xf_row_skip[r]: skip inside'
+must_grep xfail_edges 'PENDING xfail_edges::test_xf_nested: pending: inner ('
+must_grep xfail_edges '0 passed, 0 failed, 2 skipped; 1 iterations; functions=4, assertions=1, pending=2'
+grep -Fq '<testsuite tests="4" failures="0" skipped="4" pending="2"' "$out/xfail_edges.xml" || fail 'xfail_edges JUnit skipped count'
+grep -Fq '<testcase name="xfail_edges::test_xf_skip"><skipped type="skip" message="skip inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges emitted a duplicate skipped element'
+grep -Fq '<testcase name="xfail_edges::test_xf_pending"><skipped type="pending" message="pending inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges did not keep pending'
+must_line_count xfail_edges_json "$out/xfail_edges.jsonl" 5
 run_status m7_project_skip 4 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet
 must_grep m7_project_skip 'SKIP legacy_mode::test_legacy_mode: legacy mode; set GOOSE_TEST_LEGACY_MODE=1'
 run_status m7_project_pending 4 env GOOSE_TEST_LEGACY_MODE=1 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet
