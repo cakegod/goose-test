@@ -3,6 +3,7 @@ import dictionary;
 import os;
 import json;
 
+extern fn gt_snapshot_target(path: const u8[:], out: u8[:]) -> i32;
 extern fn gt_fixture(root: const u8[:], relative: const u8[:], data: const u8[:]) -> i32;
 extern fn gt_same_file(left: const u8[:], right: const u8[:]) -> i32;
 extern fn gt_entries(path: const u8[:], out: u8[:], sizes: i64[:]) -> i32;
@@ -10,6 +11,7 @@ extern fn gt_entries(path: const u8[:], out: u8[:], sizes: i64[:]) -> i32;
 enum RowId { Named { id: u8[], label: u8[] }, Number { value: i64 } }
 enum Outcome { Pass, Skip { message: u8[] }, Fail { message: u8[] }, Pending { message: u8[] } }
 struct Row { id: RowId.., outcome: Outcome.., ns: i64 = 0 }
+struct SnapshotCandidate { path: u8[], data: u8[] }
 struct RetryCase { seed: i64, index: i64 }
 root struct Test {
     binary_paths:        u8[>..]                       = [],
@@ -34,20 +36,20 @@ root struct Test {
     failed:              bool                          = false,
     pending_outcome:     bool                          = false,
     name:                const u8[:],
-    id:                  i64      = 0,
-    sandbox_id:          i64      = 0,
-    seed:                i64      = 1,
-    iteration:           i64      = -1,
-    selected:            i64      = -1,
-    expected_cases:      i64      = -1,
-    expected_assertions: i64      = -1,
-    assertions:          i64      = 0,
-    checks:              i64      = 0,
-    skipped:             bool     = false,
-    current_label:       u8[>..]  = [],
-    current_start:       i64      = 0,
-    approvals:           u8[>..]  = [],
-    rows:                Row[>..] = [],
+    id:                  i64                    = 0,
+    sandbox_id:          i64                    = 0,
+    seed:                i64                    = 1,
+    iteration:           i64                    = -1,
+    selected:            i64                    = -1,
+    expected_cases:      i64                    = -1,
+    expected_assertions: i64                    = -1,
+    assertions:          i64                    = 0,
+    checks:              i64                    = 0,
+    skipped:             bool                   = false,
+    current_label:       u8[>..]                = [],
+    current_start:       i64                    = 0,
+    snapshots:           SnapshotCandidate[>..] = [],
+    rows:                Row[>..]               = [],
 }
 fn execute<Body>(t: Test&, finalize: bool = true) -> u8[>..] {
     Body();
@@ -237,26 +239,23 @@ fn absent(t, path: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i6
     if file_exists(path) || is_dir(path) { fail_raw(t, str("expected path to be absent: ", path, note(reason)), file, line); }
 }
 fn snapshot(t, actual: u8[:], path: u8[:], reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) { record(t);
+    if path.len == 0 || find(path, "\0") >= 0 || find(path, "\n") >= 0 { t.fail_raw("invalid snapshot path", file, line); }
+    var stage: u8[>..] = [];
+    if env("GOOSE_TEST_APPROVE_DIR", stage) && stage.len > 0 {
+        // Only the supervisor can publish after every selected case has passed.
+        var target: u8[>..] = [];
+        target.resize(4096, 0);
+        let n = gt_snapshot_target(str(path, "\0"), target) as i64;
+        if n < 0 { t.fail_raw(str("invalid snapshot destination: ", path), file, line); return; }
+        t.snapshots.push(SnapshotCandidate { path: str(target[..n]), data: str(actual) });
+        return;
+    }
     var expected: u8[>..] = [];
-    var approve:  u8[>..] = [];
-    let approving = env("GOOSE_TEST_APPROVE", approve) && approve == "1";
     if !read_file(path, expected) {
-        if approving && write_file_atomic(path, actual) {
-            t.approvals.append(path); t.approvals.push('\n');
-            print("SNAPSHOT CREATED ", path, " (", actual.len, " bytes)");
-            return;
-        }
         fail_raw(t, str("cannot read snapshot: ", path, " (expected file; actual ", actual.len, " bytes ", show(actual), ")", note(reason)), file, line);
         return;
     }
-    if actual == expected { return; }
-    let difference = byte_difference(actual, expected, path, reason);
-    if approving && write_file_atomic(path, actual) {
-        t.approvals.append(path); t.approvals.push('\n');
-        print("SNAPSHOT UPDATED ", difference);
-        return;
-    }
-    fail_raw(t, difference, file, line);
+    compare_bytes(t, actual, expected, path, file, line, reason);
 }
 fn hex_window(bytes: u8[:], offset: i64) -> u8[>..] {
     let digits = "0123456789abcdef";

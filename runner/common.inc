@@ -18,7 +18,7 @@ fn load_prior(retry:bool)->u8[>..] {
 }
 let prior=load_prior(retry_mode);
 struct Options {timed:bool,retry:bool,seed:i64,selected:i64,fast:bool,strict:bool,label:u8[],history:u8[]}
-struct Result {id:i64,failed:bool,skipped:bool,pending:bool=false,partial:bool=false,cases:i64=0,assertions:i64=0,ns:i64=0,message:u8[]=[],rows:Row[]=[],verified:RetryCase[]=[],approvals:u8[]=""}
+struct Result {id:i64,failed:bool,skipped:bool,pending:bool=false,partial:bool=false,cases:i64=0,assertions:i64=0,ns:i64=0,message:u8[]=[],rows:Row[]=[],verified:RetryCase[]=[],snapshots:SnapshotCandidate[]=[]}
 fn run_one(id:i64,opts:Options&) -> Result {
     let partial=opts.retry && opts.history.len>0 && find(opts.history,str("\n",key(id),"\n"))<0;
     var t=Test {timed:opts.timed,retry:if partial {opts.history[..]} else {""},row_filter:opts.label,fail_fast:opts.fast,strict:opts.strict,name:key(id),id:id,seed:opts.seed,selected:opts.selected};
@@ -62,9 +62,9 @@ fn run_one(id:i64,opts:Options&) -> Result {
         t.incomplete=false; t.iteration=-1; t.current_label=""; message.clear();
     }
     if t.strict && message.len==0 && t.assertions==0 && t.rows.len==0 {
-        return Result {id:id,failed:true,skipped:false,pending:false,partial:partial,cases:t.checks,assertions:t.assertions,ns:ns,message:"no assertions",rows:copy(t.rows),verified:copy(t.verified),approvals:copy(t.approvals)};
+        return Result {id:id,failed:true,skipped:false,pending:false,partial:partial,cases:t.checks,assertions:t.assertions,ns:ns,message:"no assertions",rows:copy(t.rows),verified:copy(t.verified),snapshots:copy(t.snapshots)};
     }
-    return Result {id:id,failed:t.failed || (message.len!=0 && !t.skipped && !t.pending_outcome),skipped:t.skipped,pending:t.pending_outcome,partial:partial,cases:t.checks,assertions:t.assertions,ns:ns,message:diagnostic(message),rows:copy(t.rows),verified:copy(t.verified),approvals:copy(t.approvals)};
+    return Result {id:id,failed:t.failed || (message.len!=0 && !t.skipped && !t.pending_outcome),skipped:t.skipped,pending:t.pending_outcome,partial:partial,cases:t.checks,assertions:t.assertions,ns:ns,message:diagnostic(message),rows:copy(t.rows),verified:copy(t.verified),snapshots:copy(t.snapshots)};
 }
 fn number(s:u8[:])->i64 {
     let n,ok=parse_int(s);
@@ -165,6 +165,7 @@ fn start_suite(){
     for result in results {order[result.id] .= result;}
     var failed=0;var skipped=0;var passed=0;var pending_count=0;var cases_count=0;var assertion_count=0;var approval_count=0;
     var jsonl:u8[>..]=[];var junit:u8[>..]=[];var failures:u8[>..]=[];var approval_paths:u8[>..]=[];
+    let approval_id,approval_error=publish_snapshots(ids,order,label,tag,approval_count,approval_paths);
     var count=0;
     let timing=enabled("--timings") || enabled("--verbose");let quiet=enabled("--quiet");
     fn emit(label:u8[:],bad:bool,skip_row:bool,pending_row:bool,ns:i64,msg:u8[:],iterations:i64,mark_done:bool){
@@ -183,19 +184,15 @@ fn start_suite(){
         if !r {if opts.fast {continue;} abort("missing result");}
         cases_count+=r.cases;
         assertion_count+=r.assertions;
-        if r.approvals.len>0 {
-            for pathline in split(r.approvals,'\n') {
-                if pathline.len==0 {continue;}
-                approval_count++;
-                approval_paths.append(pathline); approval_paths.push('\n');
-                print(tag,"APPROVE ",key(id),": ",pathline);
-            }
-        }
         for row in r.rows {
             let bad=row_bad(row); let skip_row=row_skipped(row); let pending_row=row_pending(row);
             let failure=diagnostic(row_message(row));
             let row_ns=if r.ns>0 && timing {row.ns} else {row.ns};
             emit(str(key(id),"[",row_id(row),"]"),bad,skip_row,pending_row,row_ns,failure,1,true);
+        }
+        if approval_id==id {
+            emit(key(id),true,false,false,r.ns,diagnostic(approval_error),r.cases,false);
+            continue;
         }
         let parent_done=!r.partial && !r.pending && !r.skipped && !r.failed && bracket<0 && opts.selected<0 && !opts.fast;
         if r.rows.len==0 || r.message.len>0 {emit(key(id),r.failed && !r.skipped && !r.pending,r.skipped,r.pending,r.ns,diagnostic(r.message),r.cases,parent_done);}
@@ -220,7 +217,7 @@ fn start_suite(){
     if approval_paths.len>0 {
         var log:u8[>..]=[];
         if env("GOOSE_TEST_APPROVE_LOG",log) && log.len>0 {
-            append_file(log,str("suite ",suite_name," label ",label,"\n",approval_paths));
+            if !append_file(log,str("suite ",suite_name," label ",label,"\n",approval_paths)) {abort("cannot record snapshot approvals");}
         }
     }
     let fail_on_skipped=enabled("--fail-on-skipped");

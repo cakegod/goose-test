@@ -379,11 +379,22 @@ must_grep R2_preserve_return 'FAIL preserve_return::test_preserve_done_row_modif
 must_grep R2_preserve_return 'first difference at byte 0'
 must_grep R2_preserve_return '1 passed, 1 failed, 0 skipped; 2 iterations; functions=2, assertions=2'
 run_status R1_verify_approve 0 ./goose-test verify tests/feedback/snapshot.goose --approve --quiet
-must_grep R1_verify_approve '[debug] APPROVE snapshot::test_snapshot:'
+must_grep R1_verify_approve '[native] APPROVE snapshot::test_snapshot:'
 must_grep R1_verify_approve '[native] 1 passed, 0 failed'
-grep -Fq 'suite tests/feedback/snapshot.goose label debug' .cache/goose/history/tests/feedback/snapshot.goose.approved || fail 'R1 approval log missing debug entry'
+grep -Fq 'suite tests/feedback/snapshot.goose label native' .cache/goose/history/tests/feedback/snapshot.goose.approved || fail 'R1 approval log missing native entry'
 if [[ $(grep -Fc 'suite tests/feedback/snapshot.goose' .cache/goose/history/tests/feedback/snapshot.goose.approved) != 1 ]]; then fail 'R1 approval log duplicated entries'; fi
 
+printf original >.cache/goose/feedback-snapshot/first
+printf native >.cache/goose/feedback-snapshot/second
+run_status conflict 1 ./goose-test verify tests/feedback/approval.goose --filter agreement --approve --json "$out/conflict"
+must_grep conflict 'snapshot disagreement between debug and native'
+must_file_grep "$out/conflict" '"status":"fail"'
+[[ $(cat .cache/goose/feedback-snapshot/first) == original ]] || fail 'published a candidate before agreement'
+[[ $(cat .cache/goose/feedback-snapshot/second) == native ]] || fail 'modified a disputed snapshot'
+run_status incomplete 1 ./goose-test run tests/feedback/approval.goose --filter incomplete --approve
+[[ $(cat .cache/goose/feedback-snapshot/first) == original ]] || fail 'failed test approved a snapshot'
+run_status duplicate_snapshot 1 ./goose-test run tests/feedback/approval.goose --filter duplicate --approve
+must_grep duplicate_snapshot 'duplicate snapshot destination'
 # M16: docs paths and commands exist (full docs are also run manually).
 for doc in README.md API.md docs/plan.md; do
     if [[ ! -f $doc ]]; then fail "M16: missing doc $doc"; fi

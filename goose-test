@@ -404,7 +404,12 @@ export GOOSE_TEST_SUITE="$source_file"
 export GOOSE_TEST_SOURCE_FILE="$PWD/$source_file"
 export GOOSE_TEST_SOURCE_DIR="$(dirname "$GOOSE_TEST_SOURCE_FILE")"
 export GOOSE_TEST_REPO="${GOOSE_TEST_REPO:-$PWD}"
-if ((approve)); then export GOOSE_TEST_APPROVE=1 GOOSE_TEST_APPROVE_LOG="$scratch/approvals.log"; else unset GOOSE_TEST_APPROVE GOOSE_TEST_APPROVE_LOG || true; fi
+if ((approve)); then
+    export GOOSE_TEST_APPROVE_DIR="$PWD/$scratch/proposals" GOOSE_TEST_APPROVE_LOG="$scratch/approvals.log"
+    mkdir "$GOOSE_TEST_APPROVE_DIR"
+else
+    unset GOOSE_TEST_APPROVE_DIR GOOSE_TEST_APPROVE_LOG
+fi
 if ((keep)); then export GOOSE_TEST_KEEP=1 GOOSE_TEST_SCRATCH="$PWD/$scratch"; else unset GOOSE_TEST_KEEP GOOSE_TEST_SCRATCH || true; fi
 if [[ -z ${GT_NATIVE_ARTIFACT:-} ]]; then scanner_path; fi
 run_completed=0

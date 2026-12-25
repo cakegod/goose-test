@@ -89,3 +89,31 @@ int32_t gt_same_file(Bytes left, Bytes right) {
     if (stat(left.data, &a) || stat(right.data, &b)) return -1;
     return (a.st_dev == b.st_dev && a.st_ino == b.st_ino) ? 0 : 1;
 }
+
+// Canonicalize the parent even for a not-yet-created snapshot. A final symlink
+// is ambiguous because reading follows it while an atomic rename replaces it.
+int32_t gt_snapshot_target(Bytes path, Bytes out) {
+    if (!path.len || path.data[path.len-1] || !out.len) return -1;
+    struct stat st;
+    if (lstat(path.data, &st) == 0 ? !S_ISREG(st.st_mode) : errno != ENOENT) return -1;
+    char *copy = strdup(path.data);
+    if (!copy) return -1;
+    char *slash = strrchr(copy, '/');
+    if (slash) *slash = 0;
+    const char *name = slash ? slash + 1 : copy;
+    char *dir = realpath(slash ? (slash == copy ? "/" : copy) : ".", NULL);
+    int32_t n = -1;
+    if (dir && *name && stat(dir, &st) == 0 && S_ISDIR(st.st_mode)) {
+        size_t a = strlen(dir), b = strlen(name);
+        if (a == 1) a = 0;
+        if (a + b + 1 <= (size_t)out.len) {
+            memcpy(out.data, dir, a);
+            out.data[a] = '/';
+            memcpy(out.data + a + 1, name, b);
+            n = a + b + 1;
+        }
+    }
+    free(dir);
+    free(copy);
+    return n;
+}

@@ -118,7 +118,8 @@ recorded cases stay unresolved and fail replay with a stale selection error.
   `verify-many`, a failure from either backend stays recorded until all backends
   that failed it pass it. With no explicit backend, replay selects the recorded
   backends. A targeted pass clears history only for that backend. `run --approve` and `verify --approve` update snapshots and write one
-  approval log entry per update.
+  approval log entry per update. A failing run cannot approve snapshots. Verification
+  stages all candidates and checks agreement across backends before publishing.
 - `--jobs N`, `--suite-jobs N`, `--timeout SECONDS` and `--retries N` set limits.
 - `--isolation thread|suite|serial|process` overrides the config.
 - `verify-many --filter` skips suites with no matching functions (and fails
