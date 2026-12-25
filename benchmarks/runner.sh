@@ -157,8 +157,8 @@ for run in $(seq "$runs"); do
     timeit "build_debug_warm_$run" 0 ./goose-test run "$buildrel/sample.goose" --debug --quiet
 done
 
-project=$(cd "$root/../../.." && pwd)
-if [[ -f $project/goose/tests/description.goose && -x $project/tools/goose-test ]]; then
+project=${BENCH_PROJECT:-}
+if [[ -n $project && -f $project/goose/tests/description.goose && -x $project/tools/goose-test ]]; then
     echo "real project suite (goose-test verify description.goose, jobs=2, runs=$runs)"
     (cd "$project" && tools/goose-test verify goose/tests/description.goose --jobs 2 --quiet >/dev/null)
     for run in $(seq "$runs"); do
@@ -166,7 +166,7 @@ if [[ -f $project/goose/tests/description.goose && -x $project/tools/goose-test 
         [[ $(grep -c ', 0 failed, 0 skipped;' "$out/last.log") == 2 ]] || { echo "project suite result" >&2; exit 1; }
     done
 else
-    echo "real project suite not found under $project; skipped"
+    echo "optional project suite not configured (set BENCH_PROJECT); skipped"
 fi
 
 echo "large JSON and binary failures"

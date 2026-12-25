@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Framework regression tests named by migration feedback point
-# (docs/plans/goose-test-feedback.md). Each block fails before its fix.
+# Framework regression tests named by migration feedback point.
+# Each block fails before its fix.
 set -uo pipefail
 mkdir -p .cache/goose
 out=$(mktemp -d .cache/goose/feedback-XXXXXXXX)
@@ -251,14 +251,14 @@ run_status M14_helper_good 0 ./goose-test check tests/feedback/helper_good.goose
 # M12, M17: skipped-only runs exit 4, opt-in exits, skip reasons name the env
 # variable, and one game layout variable accepts newline-separated roots.
 run_status M12_skip 4 ./goose-test run tests/feedback/env_gate.goose --debug --quiet
-must_grep M12_skip 'SKIP env_gate::test_poe2_roots: PoE 2 external root checks: set PYPOE_TEST_POE2_CLIENT'
+must_grep M12_skip 'SKIP env_gate::test_sample_roots: sample external root checks: set GOOSE_TEST_SAMPLE_ROOTS'
 must_grep M12_skip '0 passed, 0 failed, 1 skipped; 0 iterations'
 must_grep M12_skip 'UNRUN: no passing outcomes'
 run_status M12_allow 0 ./goose-test run tests/feedback/env_gate.goose --debug --quiet --allow-skipped
 must_grep M12_allow '0 passed, 0 failed, 1 skipped'
 run_status M12_fail 1 ./goose-test run tests/feedback/env_gate.goose --debug --quiet --fail-on-skipped
 must_grep M12_fail 'FAILED: skipped/pending outcomes are not allowed by --fail-on-skipped'
-run_status M17_roots 0 env PYPOE_TEST_POE2_CLIENT=$'/tmp/poe2-a\n/tmp/poe2-b' ./goose-test run tests/feedback/env_gate.goose --native --quiet
+run_status M17_roots 0 env GOOSE_TEST_SAMPLE_ROOTS=$'/tmp/sample-a\n/tmp/sample-b' ./goose-test run tests/feedback/env_gate.goose --native --quiet
 must_grep M17_roots '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
 
 # M13: fixture_path/repo_root and runtime embed_fixture helpers. Goose only
@@ -285,15 +285,14 @@ if ! diff -u "$out/shrink1.log" "$out/shrink2.log" >"$out/shrink.diff"; then fai
 must_grep shrink1 '--seed 1 --case 0: counterexample 13, shrunk to 1'
 
 # M16: docs paths and commands exist (full docs are also run manually).
-for doc in README.md ../../../docs/plans/goose-test.md; do
+for doc in README.md API.md docs/plan.md; do
     if [[ ! -f $doc ]]; then fail "M16: missing doc $doc"; fi
 done
 must_file_grep README.md 'raw_args'
 must_file_grep README.md 'verify-many'
 must_file_grep README.md 'list --rows'
-must_file_grep ../../../docs/plans/goose-test.md 'verify-many'
-must_file_grep ../../../docs/plans/goose-test.md 'embed_file takes a string literal'
-must_file_grep ../../../docs/plans/goose-test.md 'PYPOE_TEST_POE2_CLIENT'
+must_file_grep docs/plan.md 'verify-many'
+must_file_grep API.md 'embed_file'
 
 # m1: multiple cases tables share global row IDs while callbacks use local offsets.
 run_status m1_cases 1 ./goose-test run tests/feedback/cases.goose --native
@@ -349,8 +348,8 @@ must_grep m4_early '1 passed, 0 failed, 0 skipped'
 run_status m5_rows 0 ./goose-test check bench/rows.goose
 run_status m5_split 0 ./goose-test check bench/split.goose
 if [[ ! -x tools/benchmark.sh ]]; then fail 'm6: tools/benchmark.sh is not executable'; fi
-must_file_grep ../../../docs/plans/goose-test.md 'cold native build+run'
-must_file_grep ../../../docs/plans/goose-test.md '4 functions, --jobs 4'
+must_file_grep README.md 'cold native build+run'
+must_file_grep README.md 'four functions under'
 
 run_status strict_pending 1 ./goose-test verify tests/feedback/policy.goose --strict --jobs 2
 must_grep_count strict_pending '1 passed, 5 failed, 0 skipped' 2
@@ -371,12 +370,12 @@ run_status m7_fail 1 ./goose-test run tests/feedback/pending.goose --debug --qui
 must_grep m7_fail 'FAILED: skipped/pending outcomes are not allowed by --fail-on-skipped'
 run_status m7_xpass 1 ./goose-test run tests/feedback/xpass.goose --debug --quiet
 must_grep m7_xpass 'unexpected pass (XPASS): should fail'
-run_status m7_project_skip 4 ../../goose-test run goose/tests/translation_cases.goose --native --filter test_decimal_format --quiet
-must_grep m7_project_skip 'SKIP translation_cases::test_decimal_format: legacy --decimal-format mode; set PYPOE_DECIMAL_FORMAT=1'
-run_status m7_project_pending 4 env PYPOE_DECIMAL_FORMAT=1 ../../goose-test run goose/tests/translation_cases.goose --native --filter test_decimal_format --quiet
-must_grep m7_project_pending 'PENDING translation_cases::test_decimal_format: pending: legacy decimal-format expectation: current implementation produces 3 (translation_cases.goose:161: failure: expected 2, got 3)'
+run_status m7_project_skip 4 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet
+must_grep m7_project_skip 'SKIP legacy_mode::test_legacy_mode: legacy mode; set GOOSE_TEST_LEGACY_MODE=1'
+run_status m7_project_pending 4 env GOOSE_TEST_LEGACY_MODE=1 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet
+must_grep m7_project_pending 'PENDING legacy_mode::test_legacy_mode: pending: legacy expectation: current produces 3 (legacy_mode.goose:9: failure: expected 2, got 3)'
 must_grep m7_project_pending '0 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1, pending=1'
-run_status m7_project_allow 0 env PYPOE_DECIMAL_FORMAT=1 ../../goose-test run goose/tests/translation_cases.goose --native --filter test_decimal_format --quiet --allow-skipped
+run_status m7_project_allow 0 env GOOSE_TEST_LEGACY_MODE=1 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet --allow-skipped
 must_grep m7_project_allow '0 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1, pending=1'
 
 run_status api 0 ./goose-test verify tests/feedback/api.goose --strict

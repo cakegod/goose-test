@@ -385,8 +385,8 @@ Sandbox lifetime and link helpers are described under fixtures above.
 
 `make bench` runs the assertion microbenchmark and `benchmarks/runner.sh`:
 named/indexed/generated scaling, failed-row replay, worker success/crash loads,
-cold/warm builds, a real project suite (`goose/tests/description.goose` when
-present), large JSON/binary failures and tiny process capture with default
+cold/warm builds, an optional downstream project suite (`BENCH_PROJECT`
+pointing at a checkout that has `goose/tests/description.goose`), large JSON/binary failures and tiny process capture with default
 versus small buffers. Use `BENCH_RUNS=1` for a quick pass. `make bench` is not
 part of `make test`; compare locally, timings are not promises.
 
