@@ -3,6 +3,7 @@ import process from "../../process";
 // M6: ProcessOptions.environment overlays the ambient environment by default;
 // clear_environment replaces it.
 fn test_overlay(t: Test&) {
+    t.equal(t.env_or_skip("GT_BASE", "overlay input"), "kept");
     let out, _ = t.expect(["/bin/sh", "-c", "printf \"%s|%s\" \"$GT_OVERLAY\" \"$GT_BASE\""],
         ProcessOptions { environment: ["GT_OVERLAY=yes"] });
     t.equal(out, "yes|kept");

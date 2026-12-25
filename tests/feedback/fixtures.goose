@@ -18,7 +18,7 @@ fn test_fixture_helpers(t: Test&) {
     t.equal(t.read_fixture("data.txt"), "fixture-data\n");
     t.contains(t.fixture_path("fixtures.goose"), "tests/feedback/fixtures.goose");
     t.contains(t.suite_root(), "tests/feedback");
-    t.is_true(t.repo_root().len > 0);
+    t.is_not_empty(t.repo_root());
     t.is_present(t.repo_path("Makefile"));
     t.contains(t.entry_names(s2), "copied.txt");
 }

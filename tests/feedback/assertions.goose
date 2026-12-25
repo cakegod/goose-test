@@ -25,6 +25,6 @@ fn test_files_and_links(t: Test&) {
     t.file_id_equal(str(dir, "/a/b.txt"), link);
     t.file_id_equal(link, hard, "hardlink identity");
     t.entries_equal(dir, ["a", "alias", "empty", "hard"]);
-    t.equal(t.entry_names(dir).len > 0, true);
+    t.is_not_empty(t.entry_names(dir));
     t.file_bytes_equal(t.write_fixture(dir, "x.txt", "abc"), "abc");
 }

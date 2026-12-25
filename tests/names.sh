@@ -8,6 +8,12 @@ public_methods() {
         testing/testing.goose process/process.goose | grep -v '^gt_' | sort
 }
 diff -u <(tr ' ' '\n' <runner/api.inc | sort) <(public_methods)
+# Every method should have a concrete call site in a checked suite.
+missing=$(comm -23 <(public_methods) <(
+    grep -rhEo --include='*.goose' '\.[[:alnum:]_]+\(' tests examples |
+        sed 's/^\.//;s/($//' | sort -u
+))
+if [[ -n $missing ]]; then echo "Missing API examples for $missing" >&2; exit 1; fi
 # Every unary predicate takes the same trailing reason and location fields.
 awk '
     /^fn / && /\(t, [[:alnum:]_]+(: [^,]+)?, reason: / {

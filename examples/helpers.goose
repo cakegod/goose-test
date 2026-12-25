@@ -22,10 +22,14 @@ fn test_table(t: Test&) {
     t.expect_cases(3);
     t.each([2, 4, 6]) { x => t.equal(x % 2, 0); };
 }
+fn test_named_tables(t: Test&) {
+    t.each_named("even-", [2, 4, 6]) { x => t.equal(x % 2, 0); };
+    t.cases_named("index-", 2) { i => t.is_in_range(i, 0, 1); };
+}
 fn test_sandbox(t: Test&) {
     t.in_sandbox() { dir =>
-        dir.fixture("file", "original");
-        t.preserve(str(dir.root, "/file")) {
+        let input = dir.fixture("file", "original");
+        t.preserve(input) {
             let code, out, err = dir.run(["/bin/cat", "file"]);
             t.equal(code, 0); t.is_empty(err); t.equal(out, "original");
         };
@@ -34,9 +38,11 @@ fn test_sandbox(t: Test&) {
 fn test_command_only(t: Test&) { let _, _ = t.expect(["/bin/true"], ProcessOptions {}); }
 fn test_links(t: Test&) {
     t.in_sandbox() { dir =>
-        dir.fixture("a", "old"); dir.hardlink("a", "b"); dir.symlink("a", "c");
+        dir.fixture("a", "old");
+        let hard = dir.hardlink("a", "b");
+        let soft = dir.symlink("a", "c");
         dir.fixture("a", "new");
-        t.file_bytes_equal(str(dir.root, "/b"), "old"); t.file_bytes_equal(str(dir.root, "/c"), "new");
+        t.file_bytes_equal(hard, "old"); t.file_bytes_equal(soft, "new");
         t.entries_equal(dir.root, ["a", "b", "c"]);
     };
 }

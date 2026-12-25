@@ -39,7 +39,7 @@ fn test_large_input(t: Test&) {
 fn test_options(t: Test&) {
     let tmp = t.sandbox();
     let second = t.sandbox();
-    t.is_true(tmp != second);
+    t.not_equal(tmp, second);
     t.write_fixture(tmp, "inputs/one.txt", "hello");
     let code, out, err = t.run(["/bin/cat", "inputs/one.txt"], ProcessOptions { cwd: tmp, limit: 5 });
     t.equal(code, 0); t.equal(out, "hello"); t.equal(err.len, 0);
