@@ -114,13 +114,25 @@ profile.ci.backend=both
 profile.ci.json=events.jsonl
 ```
 
-Each line is `key=value`. For single-value keys, later lines win, and flags
-override the file. Repeated `path=` lines add more test folders.
-`--profile ci` loads the `profile.ci.*` lines.
+Each line is `key=value`. Spaces around the key, `=`, value and line are ignored;
+UTF-8 BOM, CRLF, blank lines and ` #` inline comments are accepted. Errors name
+`goose-test.conf:LINE`. For single-value keys, later lines win, and flags
+override the file. Repeated `path=` lines add more test folders. `--profile ci`
+loads `profile.ci.*` as a layer that overrides the base regardless of line order;
+a profile `path=` replaces base paths. Keys in all profiles are validated.
 
-Use `path` to list test folders (not recursive). `group.NAME=resource` makes
-suites that share a resource run one at a time. `isolation` sets the unit for
-timeout and retries:
+Use `path` to list relative test folders (not recursive). Folder names allow
+letters, digits, `_`, `-` and `/`; `.`, `..`, dots and spaces are rejected.
+Leading `./` and trailing `/` are normalized. Every `.goose` file in a test
+folder must define at least one `test_*` function; empty, broken, unparsable
+and broken-symlink files fail the run, and near-miss `Test&` functions warn.
+Suite module names cannot be `std`, `os`, `json`, `dictionary`,
+`goose_test_runner` or an imported package name; `namespace` declarations are
+rejected. Project `--list` validates selection values and rejects execution-only
+options; duplicate paths are deduplicated.
+
+`group.NAME=resource` makes suites that share a resource run one at a time.
+`isolation` sets the unit for timeout and retries:
 
 | Value | Unit | Concurrency |
 | --- | --- | --- |
@@ -167,7 +179,10 @@ recorded cases stay unresolved and fail replay with a stale selection error.
 - `--failed` reruns recorded failures. After `verify`, project `--both` and
   `verify-many`, a failure from either backend stays recorded until all backends
   that failed it pass it. With no explicit backend, replay selects the recorded
-  backends. A targeted pass clears history only for that backend. `run --approve` and `verify --approve` update snapshots and write one
+  backends. A targeted pass clears history only for that backend. A complete
+  unfiltered run (without `--fail-fast`, row/case selection or an explicit seed)
+  also drops stale recorded IDs for that backend, such as renamed rows or
+  functions. `run --approve` and `verify --approve` update snapshots and write one
   approval log entry per update. A failing run cannot approve snapshots. Verification
   stages all candidates and checks agreement across backends before publishing.
 - `--jobs N`, `--suite-jobs N`, `--timeout SECONDS` and `--retries N` set limits.

@@ -1,6 +1,7 @@
 import std;
 import os;
 import dictionary;
+var scan_path: u8[>..] = [];
 // Consume a lexical token. Never inspect comment or literal contents for declarations.
 fn token(src: u8[:], pos: i64&) -> const u8[:] {
     while pos < src.len {
@@ -15,15 +16,17 @@ fn token(src: u8[:], pos: i64&) -> const u8[:] {
                 else if starts_with(src[pos..], "*/") { depth--; pos += 2; }
                 else { pos++; }
             }
-            if depth != 0 { abort("unterminated comment"); } continue;
+            if depth != 0 { abort(str(scan_path, ": unterminated comment")); } continue;
         }
         if c == '"' || c == '\'' {
             let raw = start > 0 && src[start - 1] == 'r';
+            var closed = false;
             while pos < src.len {
                 let a = src[pos]; pos++;
-                if a == c { break; }
+                if a == c { closed = true; break; }
                 if !raw && a == '\\' && pos < src.len { pos++; }
             }
+            if !closed { abort(str(scan_path, ": unterminated string literal")); }
         } else if ident(c) { while pos < src.len && ident(src[pos]) { pos++; } }
         return src[start..pos];
     }
@@ -45,39 +48,97 @@ fn signature(src: u8[:], start: i64, path: u8[:], name: u8[:]) {
         abort(str(path, ": expected fn ", name, "(t: Test&) { ... }"));
     }
 }
+fn reserved_module(name: u8[:]) -> bool {
+    return name == "std" || name == "os" || name == "json" || name == "dictionary" || name == "goose_test_runner";
+}
+fn near_miss(name: u8[:]) -> bool {
+    if starts_with(name, "test_") { return false; }
+    if starts_with(name, "_test") { return true; }
+    if name.len >= 4 && (name[..4] == "Test" || name[..4] == "test" || name[..4] == "TEST") {
+        if name.len == 4 { return true; }
+        let c = name[4];
+        if !(c >= 'a' && c <= 'z') { return true; }
+    }
+    return false;
+}
+fn takes_test_ref(src: u8[:], pos: i64) -> bool {
+    var p = pos;
+    if token(src, p) != "(" { return false; }
+    var depth = 1;
+    while p < src.len && depth > 0 {
+        let tok = token(src, p);
+        if tok.len == 0 { break; }
+        if tok == "(" { depth++; }
+        else if tok == ")" { depth--; }
+        else if depth == 1 && tok == "Test" {
+            var q = p;
+            if token(src, q) == "&" { return true; }
+        }
+    }
+    return false;
+}
+fn line_at(src: u8[:], pos: i64) -> i64 {
+    var line = 1;
+    for c in src[..pos] { if c == '\n' { line++; } }
+    return line;
+}
 fn main() {
     let a = args();
     if a.len > 2 && a[1] == "--index" {
         for path in a[2..] {
+            scan_path.clear(); scan_path.append(path);
             var contents: u8[>..] = [];
             if !read_file(path, contents) { abort(path); }
             var start = 0;
             for c, i in path { if c == '/' { start = i + 1; } }
             let module = path[start..path.len - 6];
-            if module == "std" || module == "os" || module == "json" || module == "goose_test_runner" {
+            if reserved_module(module) {
                 abort(str("suite module name conflicts with framework package: ", module));
             }
             var found = dictionary<const u8[:], bool> {};
+            var tests = 0;
             var depth = 0; var cursor = 0;
             while cursor < contents.len {
+                let word_start = cursor;
                 let word = token(contents, cursor);
                 if word == "{" { depth++; }
                 else if word == "}" { depth--; }
-                else if depth == 0 && word == "fn" {
+                else if depth == 0 && word == "namespace" {
+                    abort(str(path, ": namespace declarations are not supported in test suites"));
+                } else if depth == 0 && word == "import" {
+                    let pkg = token(contents, cursor);
+                    var after = cursor;
+                    if pkg == module && pkg != "testing" && pkg != "process" && token(contents, after) != "from" {
+                        abort(str(path, ": suite module name conflicts with imported package: ", module));
+                    }
+                } else if depth == 0 && word == "fn" {
                     let f = token(contents, cursor);
+                    var probe = cursor;
+                    if token(contents, probe) == ":" && token(contents, probe) == ":" {
+                        let namespaced = token(contents, probe);
+                        if starts_with(f, "test_") || starts_with(namespaced, "test_") {
+                            abort(str(path, ": namespaced test functions are not supported: ", f, "::", namespaced));
+                        }
+                    }
                     if starts_with(f, "test_") {
                         if found.get(f) { abort(str("duplicate test: ", f)); }
                         signature(contents, cursor, path, f);
                         found.insert(f, true);
+                        tests++;
                         print(path, " ", module, "::", f);
+                    } else if near_miss(f) && takes_test_ref(contents, cursor) {
+                        write_stderr(str("goose-test: warning: ", path, ":", line_at(contents, cursor), ": ", f, " looks like a test but does not start with test_\n"));
                     }
                 }
             }
+            if depth != 0 { abort(str(path, ": parse error: unbalanced braces")); }
+            if tests == 0 { abort(str(path, ": no test_ functions")); }
         }
         return;
     }
     if a.len != 6 { abort("expected source, module, relative package directory, backend, output"); }
-    if a[2] == "std" || a[2] == "os" || a[2] == "json" || a[2] == "goose_test_runner" {
+    scan_path.clear(); scan_path.append(a[1]);
+    if reserved_module(a[2]) {
         abort(str("suite module name conflicts with framework package: ", a[2]));
     }
     var text: u8[>..] = [];
@@ -105,8 +166,17 @@ fn main() {
         if word == "{" { depth++; continue; }
         if word == "}" { depth--; continue; }
         if depth != 0 { if methods.get(word) { used.insert(word, true); } continue; }
+        if word == "namespace" {
+            abort(str(a[1], ": namespace declarations are not supported in test suites"));
+        }
         if word == "import" {
             let pkg = token(src, i);
+            if pkg == a[2] && pkg != "testing" && pkg != "process" {
+                var after = i;
+                if token(src, after) != "from" {
+                    abort(str(a[1], ": suite module name conflicts with imported package: ", a[2]));
+                }
+            }
             if pkg != "testing" && pkg != "process" && pkg != "std" && pkg != "os" && pkg != "json" && pkg != "dictionary" { external = true; }
             if token(src, i) == "from" {
                 if pkg == "std" || pkg == "os" || pkg == "json" || pkg == "goose_test_runner" {
@@ -128,6 +198,13 @@ fn main() {
         } else if word == "fn" {
             let f_pos = i;
             let f = token(src, i);
+            var probe = i;
+            if token(src, probe) == ":" && token(src, probe) == ":" {
+                let namespaced = token(src, probe);
+                if starts_with(f, "test_") || starts_with(namespaced, "test_") {
+                    abort(str(a[1], ": namespaced test functions are not supported: ", f, "::", namespaced));
+                }
+            }
             if !starts_with(f, "test_") {
                 // Preflight: a non-generic helper taking Test& cannot call a
                 // boundary assertion; report the fix before the compiler's
@@ -179,7 +256,7 @@ fn main() {
             format(calls, "if id==", n, " {", f, "(t);return;}\n"); n++;
         }
     }
-    if n == 0 { abort("no test_ functions"); }
+    if n == 0 { abort(str(a[1], ": no test_ functions")); }
     let base: u8[>..] = if need_wrap { str("./wrap/", parent(a[1])) } else { a[3] };
     var imports = str("import std;\nimport os;\n");
     if need_wrap { format(imports, "import goose_test_suite from \"", base, "\";\n"); }

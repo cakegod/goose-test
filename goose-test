@@ -100,16 +100,18 @@ emit_early_report() {
 # Each backend owns its failures. Merge completed work under the lock so
 # concurrent filters and process workers cannot overwrite unrelated results.
 apply_history() (
-    local path=$1 owner=$2 record=$3 next
+    local path=$1 owner=$2 record=$3 prune=${4:-0} next
     mkdir -p "$(dirname "$path")" || exit 1
     exec 9>"$path.lock" || exit 1
     flock 9 || exit 1
     next=$(mktemp "$path.XXXXXXXX") || exit 1
     trap 'rm -f -- "$next"' EXIT
     touch "$path" || exit 1
-    awk -v owner="$owner" '
+    # A complete unfiltered run replaces this backend's history, dropping
+    # renamed rows/functions and other stale entries. Filtered runs merge.
+    awk -v owner="$owner" -v prune="$prune" '
         NR==FNR { if ($1=="fail" || $1=="done") seen[$2]=$1; next }
-        NF && ($2!=owner || !($1 in seen)) {print}
+        NF && ($2!=owner || (!prune && !($1 in seen))) {print}
         END {for (id in seen) if (seen[id]=="fail") print id,owner}
     ' "$record" "$path" | sort -u >"$next" || exit 1
     mv -- "$next" "$path"
@@ -353,7 +355,7 @@ source_file=${source_file#./}
 module=${source_file##*/}; module=${module%.goose}
 suite_dir=.
 if [[ $source_file == */* ]]; then suite_dir=${source_file%/*}; fi
-backend_option=; mode=parallel; jobs=1; filter=; seed=1; selected=-1; case_set=0; json=; junit=; failed=0; deadline=300; flags=; keep=0; approve=0
+backend_option=; mode=parallel; jobs=1; filter=; seed=1; seed_explicit=0; selected=-1; case_set=0; json=; junit=; failed=0; deadline=300; flags=; keep=0; approve=0
 suite_args=()
 need_value() {
     if (( $# < 2 )) || [[ -z ${2:-} || $2 == --* ]]; then
@@ -383,7 +385,7 @@ while (($#)); do
     --native) mode=parallel;;
     --filter) need_value "$@"; filter=$2; shift;;
     --jobs) need_value "$@"; jobs=$2; shift;;
-    --seed) need_value "$@"; seed=$2; shift;;
+    --seed) need_value "$@"; seed=$2; seed_explicit=1; shift;;
     --case) need_value "$@"; selected=$2; case_set=1; shift;;
     --) shift; suite_args=("$@"); break;;
     *) echo "Unknown option $1" >&2; exit 2;;
@@ -636,7 +638,9 @@ run() {
                 cat "$scratch/approvals.log" >>"$cache/history/$source_file.approved" || exit $?
             ) 9>"$cache/history/$source_file.approved.lock" || return $?
         fi
-        if [[ -z ${GT_NO_HISTORY:-} ]]; then apply_history "$history" "$GT_LABEL" "$record" || return 1; fi
+        local prune=0
+        if [[ -z $filter && $selected == -1 && $failed == 0 && $seed_explicit == 0 && $flags != *--fail-fast* && $(tail -n1 "$record") == complete* ]]; then prune=1; fi
+        if [[ -z ${GT_NO_HISTORY:-} ]]; then apply_history "$history" "$GT_LABEL" "$record" "$prune" || return 1; fi
     fi
     run_completed=1
     return "$rc"

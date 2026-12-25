@@ -83,7 +83,6 @@ profile.ci.jobs=2
 profile.ci.strict=true
 group.basic=exclusive
 CONF
-printf '// fn test_not_real() {}\n' >tests/helper.goose
 "$runner" --list >log
 test "$(wc -l <log)" = 5
 "$runner" --list --format json >manifest

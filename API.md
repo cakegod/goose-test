@@ -8,7 +8,9 @@ processes. [Runner options](README.md) include filtering, replay and approval.
 Goose v2026.6 on Linux x86-64 requires Bash and GCC. Use
 `let bytes = embed_file("data/input.txt");` for a literal path relative to
 the declaring module. This embeds bytes at compile time. Use `read_fixture`
-for runtime inputs.
+for runtime inputs. Suite module names cannot be `std`, `os`, `json`,
+`dictionary`, `goose_test_runner` or an imported package name. Test suites
+cannot declare a `namespace` or namespaced test functions.
 
 ## Assertions
 
