@@ -1,12 +1,14 @@
 # goose-test
 
-A small Goose v2026.6 test runner. Linux x86-64, Bash, GCC and a recent glibc;
-use GNU coreutils, findutils, flock and Linux 5.3+ with pidfd_open. No Python
-dependencies. Use `make setup` in the framework checkout or set `GOOSE_BIN`
-to a v2026.6 compiler. `GOOSE_WRAPPER` can instead point to a compatible host
-wrapper (including its `compiler-path` command). Run from your project root.
+A test runner and assertion library for Goose v2026.6 on Linux x86-64. It uses
+Bash, GCC, glibc, GNU coreutils/findutils, `flock` and Linux 5.3+ (`pidfd_open`).
+It has no Python dependencies.
 
-## Start a project
+Run `make setup` to download the compiler, or set `GOOSE_BIN` to a v2026.6
+compiler. `GOOSE_WRAPPER` can point to a host wrapper instead, provided it
+supports `compiler-path`. Run the runner from your project root.
+
+## Quick start
 
 Save this as `tests/math_checks.goose`:
 
@@ -18,32 +20,36 @@ fn test_double(t: Test&) {
 }
 ```
 
-Run the launcher by path or put its directory on PATH. No config, test
-registration, generated files in `tests/`, or project-specific imports needed.
+Run it with the launcher by path or from `PATH`. You do not need a config file,
+test registration, generated files in `tests/`, or project imports.
 
 ```sh
-goose-test                         # native, tests/*.goose
-goose-test --list --format json    # lexical index, does not execute suites
-goose-test double --both           # substring of suite::function
-goose-test 'math_checks::test_double[2]'  # exact name and one-based row
-goose-test --failed                # previously failing functions/rows
+goose-test                              # native backend, tests/*.goose
+goose-test --list --format json         # list functions without running tests
+goose-test double --both                # filter by a part of suite::function
+goose-test 'math_checks::test_double[2]' # one exact row
+goose-test --failed                     # only recorded failures
 goose-test --isolation process --jobs 4 --timeout 10 --retries 1
 ```
 
-The harness supplies `import testing;` and optional `import process;` package
-paths. Explicit relative imports still work. `fn test_simple() { assert(true); }`
-requires neither import. Built-in asserts are not counted: use `Test&` for
-`--strict` (zero assertions fails), detailed comparisons, rows and fixtures.
-Use process isolation for code that can abort or exit. For ordinary assertion
-failures the launcher shows the matching suite source line if available (up to
-240 bytes); this is not macro expansion or expression evaluation.
+The harness provides `import testing;` and, when a suite needs processes,
+`import process;`. The files in `examples/` and `tests/` show working suites.
 
-### Optional goose-test.conf
+`Test&` gives detailed assertions, rows and fixtures. A plain
+`fn test_x() { assert(true); }` also runs, but built-in asserts are not counted.
+With `--strict`, a test with no framework assertions fails. Use process
+isolation for code that can crash or call `exit`. On an assertion failure the
+runner prints the matching source line from the suite when it can find it (up to
+240 bytes). It shows the line; it does not expand macros or evaluate
+expressions.
 
-One literal `key=value` per line, no quoting, substitution or surrounding spaces.
-Lines beginning with `#` are comments. Write defaults first, then profile
-settings; later assignments win and CLI options override settings. Select
-`profile.ci.*` with `--profile ci`.
+## Project configuration
+
+Project mode (`goose-test` with no command) reads an optional `goose-test.conf`.
+Each line is a literal `key=value` with no quoting or substitution. Lines that
+start with `#` are comments. Defaults come first. Later lines win, and command
+line options override file settings. Use `--profile NAME` to load `profile.NAME.*`
+settings.
 
 ```ini
 path=tests
@@ -63,53 +69,37 @@ profile.ci.json=events.jsonl
 profile.ci.junit=results.xml
 ```
 
-Repeat `path` for additional **relative**, non-recursive directories. Module
-basenames must be unique. Helper-only files are ignored. `--list` reports
-functions, not runtime rows; compilation validates signatures. `group.SUITE`
-serializes tasks sharing a resource name via a project-local lock. Use `suite`
-or `process` for groups that also need to prevent concurrent functions inside
-one suite. Reports replace the named files. The explicit commands below do not
-read project config.
+- `path` may repeat. Directories are relative and are not searched recursively.
+- Suite module names must be unique. Files with only helpers are ignored.
+- `group.SUITE=name` serializes suites that share a resource (for example a
+  database) using a project-local lock.
+- Reports replace the named files.
 
-| isolation | Work unit for timeout and retries | Concurrency |
+`--list` reports functions. It does not execute tests. Compilation still checks
+the signatures. The explicit commands (`run`, `build`, `list`, `check`,
+`verify`, `verify-many`) do not read the project config.
+
+### Isolation
+
+| Value | Work unit for timeout and retries | Concurrency |
 | --- | --- | --- |
 | `thread` (default) | suite per backend | `suite-jobs` suites × `jobs` native workers |
 | `suite` | suite per backend | `suite-jobs` suites, one worker each |
 | `serial` | suite per backend | one at a time |
-| `process` | native function, including all its rows | `jobs` separate processes |
+| `process` | native function and all its rows | `jobs` processes |
 
-Both counts default to 1. Debug runs serially within a suite. `process` builds
-once per selected suite, then runs each function with private scratch space.
-An incomplete exit is a `CRASH`, deadline expiry a `TIMEOUT`; both are failures
-in reports and replay history. The timeout is in seconds, not a build deadline.
-`--retries N` retries failed or timed-out work up to N extra times; only final
-attempts enter reports. Rows never run concurrently within one function.
+`jobs` and `suite-jobs` default to 1. Debug runs are serial inside a suite.
+`process` builds a suite once, then runs each function in its own process with
+private scratch space. Rows inside one function always run serially.
 
-### Compiled test interface (v1)
+A child that exits early is a `CRASH`. A deadline expiry is a `TIMEOUT`. Both
+count as failures in reports and in replay history. `timeout` is a per-backend
+run limit in seconds, not a build limit. `--retries N` retries failed or timed
+out work up to N more times. Only the final attempt enters the reports.
 
-```sh
-bin=$(goose-test build tests/math_checks.goose)
-"$bin" --list
-"$bin" --list --format json
-"$bin" --exact math_checks::test_double
-"$bin"                             # all functions, serially
-```
-
-`build` prints a persistent, content-addressed native executable path below
-`.cache/goose`. Rebuild after edits; direct execution does not check freshness.
-JSON discovery returns `version: 1` and a `tests` array of objects with `name`
-(`suite::function`) and `source` (display location; project discovery supplies
-`suite` path instead). Other runners should supply a fresh `GOOSE_TEST_TMP`
-directory and clean it up for fixture users. Set `GOOSE_TEST_SOURCE_DIR`,
-`GOOSE_TEST_SOURCE_FILE`, `GOOSE_TEST_BINARY_NAME` and `GOOSE_TEST_FIXTURES`
-as needed. Direct execution does not load project configuration, supervise
-crashes, enforce deadlines or update replay history.
-
-## Explicit commands (from the framework checkout)
+## Explicit commands
 
 ```sh
-make setup
-make test
 ./goose-test list examples/basic.goose
 ./goose-test list tests/feedback/labels.goose --rows
 ./goose-test check examples/basic.goose
@@ -117,24 +107,49 @@ make test
 ./goose-test verify examples/commands.goose --jobs 2
 ./goose-test verify-many tests/feedback/counts.goose tests/feedback/labels.goose --jobs 2 --quiet
 ./goose-test run examples/basic.goose --json .cache/goose/events.jsonl --junit .cache/goose/results.xml
-make bench
 ```
 
-`check` validates the debug frontend and the native build/link; a missing C
-header or symbol exits 3 before tests run. `run` defaults to native with one
-worker. `verify` runs debug then native, labels output and reports `[debug]` and
-`[native]`, and keeps both backends in JSONL and JUnit reports. `verify-many`
-runs several suites through both backends, preserves their per-suite reports,
-and prints one aggregate line. `--failed` retries recorded failures; partial
-runs retain unselected failures. `--quiet` hides PASS but retains SKIP
-and failure diagnostics. `--suite-jobs N` on `verify-many` runs up to N suites
-concurrently (default 1), merging results in input order. Plain `list` discovers
-functions without running tests. `list --rows` executes suite code, including
-processes and file writes. Neither discovery nor check permits `--approve`.
-Do not run two copies of the
-same suite concurrently if using failure history.
+- `check` compiles the debug frontend and builds/links the native binary. It does
+  not run tests. A missing C header or symbol exits with code 3.
+- `run` runs one backend. It defaults to native with one worker.
+- `verify` runs debug, then native. Output lines are labeled `[debug]` and
+  `[native]`. Reports keep both backends.
+- `verify-many` runs several suites through both backends and keeps one report
+  boundary per suite. It prints one aggregate line. `--suite-jobs N` runs up to
+  N suites at once and merges results in input order.
+- `list` finds test functions lexically. `list --rows` executes suite code, so it
+  can start processes and write files. `--list --filter TEXT` limits the output.
+- `--quiet` hides PASS lines but keeps skips and failures. `--timings` shows
+  durations.
+- `--failed` retries failures recorded in `.cache/goose/history/<suite>.failed`.
+  A partial run keeps unselected failures.
+- Do not run two copies of one suite at the same time if you use failure history.
 
-## Writing a suite
+### Compiled test binary
+
+```sh
+bin=$(goose-test build tests/math_checks.goose)
+"$bin" --list
+"$bin" --list --format json
+"$bin" --exact math_checks::test_double
+"$bin"
+```
+
+`build` prints the path of a content-addressed native executable in
+`.cache/goose`. Rebuild after editing; direct execution does not check freshness.
+JSON discovery returns `version: 1` and a `tests` array of `{name, source}`
+objects (`suite` replaces `source` in project mode). A direct binary does not
+read project config, supervise crashes, enforce deadlines or update replay
+history. Other runners must set `GOOSE_TEST_TMP` to a fresh directory they clean
+up, and may set `GOOSE_TEST_SOURCE_DIR`, `GOOSE_TEST_SOURCE_FILE`,
+`GOOSE_TEST_BINARY_NAME` and `GOOSE_TEST_FIXTURES`.
+
+## Writing suites
+
+Use a module filename that is a valid Goose identifier. Do not use `std`, `os`,
+`json` or `goose_test_runner`; the generated harness reserves those names.
+Top-level `test_*` declarations are called directly. You do not write a `main`.
+Plain relative package imports work. Generated code goes under `.cache/goose`.
 
 ```goose
 import testing;
@@ -143,256 +158,225 @@ fn test_double(t: Test&) {
 }
 ```
 
-Use a module filename that is a Goose identifier, except `std`, `os`, `json` and
-`goose_test_runner`, which the generated harness reserves. Top-level `test_`
-declarations become direct calls; no user `main`. Discovery lexes declarations
-and the compiler validates signatures. Use plain relative package imports.
-Generated code is cached under `.cache/goose`. See `examples` and `tests` for
-passing and negative fixtures. `tests/feedback.sh` names every regression check
-by migration feedback ID.
+A helper that calls an assertion must be generic in the test type:
+`fn helper<T>(t: T&) { t.truth(true); }`. A helper parameter typed `Test&` is
+rejected during discovery, with the file and line in the error.
 
-Helpers that call an assertion or failure boundary must be generic in the test
-type: `fn helper<T>(t: T&) { t.truth(true); }`. Discovery rejects a helper taking
-`Test&` with an actionable error naming its file and line before the compiler's
-internal boundary error appears. Suite-local helpers must also avoid ambiguous
-overloads with public framework names that take the same arguments; rename local
-helpers such as `less`, `entries` or `repo_root` (for example to
-`assert_ordered`, `dir_entries` or `project_root`).
+Avoid suite-local helpers that overload public framework names with the same
+arguments. Rename them, for example to `assert_ordered`, `dir_entries` or
+`project_root` instead of `less`, `entries` or `repo_root`.
 
-### Assertions and failure messages
+### Assertions
 
-Assertions accept an optional trailing `reason`; legacy positional
-`(file, line)` overloads remain for existing suites. Each failure names the
-test (including row label), source file, line, expected value, actual value and
-reason. Rows add `--seed S --case I: row 'display label':`. Byte and file
-comparisons report the first difference and a bounded hex window; process
-failures add argv, cwd, env mode, stdout and stderr.
+Assertions take an optional trailing `reason`. Old positional `(file, line)`
+overloads still work for existing suites. Each failure names the test, row
+label, source file, line, expected value, actual value and reason. Byte and file
+comparisons show the first difference and a bounded hex window. Process failures
+also show argv, cwd, env mode, stdout and stderr.
 
-Built-in assertions include `truth`, `equal`, `not_equal`, `approx`, `less`,
-`greater`, `in_range`, `contains`, `excludes`, `starts_with`, `ends_with`,
-`empty`, `nonempty`, `exists`, `absent`, `bytes_equal`, `json_equal`,
-`file_equal`, `unchanged`, `same_file`, `contains_item`, `excludes_item`,
-`is_false`, `is_some`, `is_none`, `require_some`, `file_exists`, `dir_exists`,
-`same_items`, `same_set`, `sorted`, `unique`, `same_multiset`, `expect_entries`, `fail`, `skip`, `pending`,
-`xfail`, `expect_assertions` and `expect_cases`. `t.fail(reason)` records one
-assertion only when reached. Prefer `t.truth(ok, reason)` to a fail-only guard.
+Built-in checks include:
 
-Bare `return` inside a `named`, `cases`, `context` or `generated` callback still
-fails with `incomplete callback: bare return escaped row '<label>'`; use
-`t.skip(reason)` for an unrun case or `t.done_row()` for an
-approved early exit. `t.skip` keeps the skip reason. `t.pending(reason)` records
-a pending outcome; `t.xfail(reason) { ... };` marks a failing expectation as
-pending and an unexpected pass as an XPASS failure. Pending is never counted as
-passed and appears separately in JSONL/JUnit.
+```
+truth, equal, not_equal, approx, less, greater, in_range, contains, excludes,
+starts_with, ends_with, empty, nonempty, exists, absent, bytes_equal, json_equal,
+file_equal, unchanged, same_file, contains_item, excludes_item, is_false, is_some,
+is_none, require_some, file_exists, dir_exists, same_items, same_set, sorted,
+unique, same_multiset, expect_entries, fail, skip, pending, xfail,
+expect_assertions, expect_cases
+```
 
-## Fixtures, links and snapshots
+`t.fail(reason)` counts an assertion only when it is reached. For a guard, prefer
+`t.truth(ok, reason)`.
 
-`import testing` provides directory and file helpers without importing
-`process`. `t.temp_dir()` reuses one directory per test; `t.sandbox()` creates a
-fresh directory per call. `verify` never reuses a directory between backends.
-Helpers:
+A bare `return` inside a `named`, `cases`, `context` or `generated` callback
+fails with `incomplete callback: bare return escaped row '<label>'`. Use
+`t.skip(reason)` to leave a case unrun or `t.done_row()` to end a row early on
+purpose. `t.pending(reason)` records a pending result. `t.xfail(reason) { ... };`
+turns a failing expectation into a pending result and an unexpected pass into an
+XPASS failure. Pending results never count as passed. Reports list them
+separately.
 
-- `write_fixture(root, relative, data)` writes a file, creates parent
-  directories without following symlinks beneath the root, and replaces files
-  atomically rather than truncating linked targets. It is a convenience for
-  trusted tests, not an OS security boundary.
+## Rows and filtering
+
+- `t.named(label) { ... };` accepts display labels with spaces and punctuation.
+  Runner IDs are percent-encoded printable forms. Failure messages keep the
+  display label.
+- Duplicate labels in one test get unique IDs: `dup`, `dup#2`, and so on.
+  `list --rows` prints the canonical IDs.
+- `t.named_id(id, label)` sets an explicit ID.
+- `t.cases(n) { i => ... };` numbers rows from 1 in the filter. Multiple tables
+  in one test share a global `--case` number, while the callback receives the
+  local offset `0..n-1`.
+- `t.each_case(items)` and `t.each_case_named` pass typed values.
+
+`--filter test` matches a function name substring. Use
+`--filter 'suite::test_name[id]'` for one exact row from `list --rows`. Named
+decimal labels use `@` (`[@1]`); `[1]` selects a numeric row. `[dup]` matches
+only the first row, `[=dup]` selects all rows labeled `dup`, and `[Ice Nova]` is
+shorthand for `[=Ice Nova]`. `[seed=12,case=1]` replays one generated input.
+
+Rows in one function share state and run serially. Workers run functions in
+parallel. Split large independent tables into separate `test_*` functions and
+use native `--jobs`. `tools/benchmark.sh` measures that pattern.
+
+## Fixtures and snapshots
+
+`import testing` provides directory and file helpers. `t.temp_dir()` reuses one
+directory per test. `t.sandbox()` makes a new directory for each call. `verify`
+uses a fresh directory for each backend.
+
+- `write_fixture(root, relative, data)` writes a file and creates parent
+  directories. It does not follow symlinks below `root` and replaces files
+  atomically. It is a convenience for trusted tests, not a security boundary.
 - `make_fixture_dir(root, relative)` creates an empty directory tree.
-- `fixture(root, relative, data)` writes and returns the full path.
+- `fixture(root, relative, data)` writes a file and returns its path.
 - `copy_fixture(relative, root, destination)`, `read_fixture(relative)` and
   `fixture_path(relative)` resolve `relative` from the suite's source directory.
-  `suite_root()` returns that directory; `repo_root()`/`repo_path(relative)`
-  resolve from `GOOSE_TEST_REPO` (or the wrapper's repository root).
-- `embed_fixture(relative)` reads a suite-relative fixture at runtime.
+  `suite_root()` returns that directory. `repo_root()` and `repo_path(relative)`
+  resolve from `GOOSE_TEST_REPO` or the wrapper's repository root.
+- `embed_fixture(relative)` reads a file from the suite directory at runtime.
 - `entries(root)`, `entry_names(root)` and `expect_entries(root, names)` list or
   compare immediate entries, including empty directories.
-- `symlink_path(target, link)` and `hardlink_path(target, link)` create links
-  for arbitrary paths and return the link path; `same_file(left, right)` checks
-  device and inode. Static `Sandbox` helpers (`put_fixture`, `link`, `preserve`,
-  `entries`, `expect_files`) remain available for scoped sandbox tests.
+- `symlink_path(target, link)` and `hardlink_path(target, link)` create links and
+  return the link path. `same_file(left, right)` checks device and inode.
+- Scoped sandbox helpers: `in_sandbox`, `put_fixture`, `link`, `preserve`,
+  `entries`, `expect_files`. `examples/helpers.goose` shows them.
 
-Goose's `embed_file` is a compile-time intrinsic: it takes a string literal (or
-a `let`/`const` global initialized with one) and resolves it relative to the
-source file containing the call. A cross-module helper cannot accept a path
-argument and redirect `embed_file`; the compiler reports `embed_file takes a
-string literal, or a let or const global initialized with one`. `embed_fixture`
-therefore performs a runtime read from the suite directory. If a compiled
-binary must work outside the checkout, call `embed_file("literal/path")` in the
-suite file itself, relative to that file. This limit is enforced by Goose, not
-a missing framework feature.
+`embed_file` is a Goose compile-time intrinsic. It needs a string literal, or a
+`let`/`const` global initialized with one, and resolves relative to the source
+file that calls it. A helper cannot take a path argument and forward it to
+`embed_file`; the compiler reports `embed_file takes a string literal, or a let
+or const global initialized with one`. To ship embedded bytes in a binary, write
+the call in the suite itself. `embed_fixture` does a runtime read instead.
 
 `t.snapshot(actual, path, reason)` compares bytes. Without approval it never
-writes: a missing file fails with the expected file and actual size, and a
-changed file reports the first difference and hex windows. `--approve` on `run` or `verify` creates or atomically updates the file, prints the diff
-with `SNAPSHOT CREATED`/`SNAPSHOT UPDATED`, counts `approved`, and appends the
-path to `.cache/goose/history/<suite>.approved` through the wrapper.
-
-## Rows, labels and filtering
-
-`t.named(label) { ... };` accepts real display labels, including spaces and
-punctuation. Row IDs are canonicalized as percent-encoded printable IDs for
-runner/filter/report use, while failure messages keep the display label.
-Duplicate labels in one test get unique IDs `dup`, `dup#2`, ...; `list --rows`
-prints the canonical IDs. `t.named_id(id, label)` selects an explicit ID.
-`t.cases(n) { i => ... };` numbers rows; multiple tables in one test share a
-global row/`--case` number, while the callback argument is the local offset
-(`0..n-1`) in its own table. `t.each_case(items)` and `t.each_case_named` pass
-typed values.
-
-Use `--filter test` for a function substring, or `--filter 'suite::test_name[id]'`
-to replay exactly one listed row. Named decimal labels use `@` (e.g. `[@1]`);
-`[1]` selects a numeric row. `[dup]` matches only the first occurrence; `[=dup]`
-selects all display labels `dup`. `[Ice Nova]` remains shorthand for `[=Ice Nova]`.
-A selector like `[seed=12,case=1]` replays the generated input.
-
-Rows inside one test run serially and share test-local state; workers
-parallelize test functions. For large independent tables, split rows into
-separate `test_*` functions and use native `--jobs`. This function-partition
-convention is the supported parallel model and is measured by
-`tools/benchmark.sh` (Linux x86-64 development VM with `/bin/sleep 0.25` rows:
-one function with 4 rows under `--jobs 4` = 1411 ms; four functions under
-`--jobs 4` = 950 ms; four functions under `--jobs 1` = 1392 ms).
+writes. A missing file fails and shows the expected path and actual size. A
+changed file shows the first difference and hex windows. `--approve` on `run` or
+`verify` creates or atomically replaces the file, prints the diff with
+`SNAPSHOT CREATED` or `SNAPSHOT UPDATED`, counts `approved`, and records the path
+in `.cache/goose/history/<suite>.approved` through the wrapper.
 
 ## Properties and shrinking
 
-`--seed N` fixes deterministic generation; output reports `--seed` and summary
-`seed=N`. `property(n) { r => ... };` exposes `rng`/`rand_u64`, and
+`--seed N` fixes generation. Output reports `--seed` and a summary `seed=N`.
+`property(n) { r => ... };` provides `rng` and `rand_u64`.
 `property_pair(n, a_low, a_high, b_low, b_high)` supplies two bounded integers
-with context keys `a` and `b`. Property iterations are counted as `iterations`
-and assertions, not as emitted row outcomes; they stop at the first failure and
-`--failed` replays recorded `seed`/`case` failures.
+with context keys `a` and `b`. Property iterations count as iterations and
+assertions. A failing property stops at the first failure, and `--failed`
+replays recorded seed/case failures. Messages show the seed (`--seed S --case I`
+or `--seed S:`). The same seed and selection always produce the same input.
 
 Shrinking helpers:
 
-- `integer_property(n, upper)` shrinks nonnegative integers by binary search for
-  **monotone** predicates only.
-- `check_int_boundaries(low, high)` runs deterministic boundary values
-  (`low`, `low+1`, `-1`, `0`, `1`, `high-1`, `high`) inside the range.
-- `check_int_range(n, low, high, budget = 4096)` generates bounded integers,
-  finds a counterexample, and shrinks toward `low`. When the distance from
-  `low` fits the budget, it scans exhaustively for the smallest failing value,
-  so non-monotone predicates get a minimal case; larger spans use halving.
+- `integer_property(n, upper)` shrinks nonnegative integers by binary search.
+  Use it only for monotone predicates.
+- `check_int_boundaries(low, high)` runs boundaries: `low`, `low+1`, `-1`, `0`,
+  `1`, `high-1`, `high`, limited to the range.
+- `check_int_range(n, low, high, budget = 4096)` finds a counterexample and
+  shrinks it toward `low`. If the range fits the budget it scans exhaustively
+  and returns the smallest failing value, so non-monotone predicates still get
+  a minimal case. Larger ranges halve.
 - `check_int_pair(n, a_low, a_high, b_low, b_high, budget = 4096)` shrinks two
-  variables. Small domains are scanned for the lexicographically smallest
-  failing `(a, b)`; larger domains shrink each coordinate toward its low bound.
-- `check_bytes(input, budget)` and `check_string(input, budget)` delete chunks
-  then bytes for non-monotone predicates; failures report the input size,
-  minimal size and shrunk bytes. Both use the same deletion shrinker.
-- `property_bytes(n, alphabet, max_len)` deterministically generates byte
-  strings of length `0..max_len` from `alphabet` for parser/format properties;
-  combine it with `check_bytes` to shrink a failing input.
-- `check_shrink(input, budget = 256)` takes a named custom shrinker
-  `Shrink(value) -> Value, bool` before the trailing predicate; it walks only
-  failing candidates along that chain within the budget and reports the seed,
-  original input and shrunk value. The shrinker returns the next candidate and
-  whether to continue. Example:
-  `fn toward_zero(n: i64) -> i64, bool { if n == 0 { return 0, false; } return n - 1, true; }`
-  then `t.check_shrink(9, 20, toward_zero) { n => n != 9 && n != 4 };`.
+  variables. Small domains get the lexicographically smallest failing pair.
+- `check_bytes(input, budget)` and `check_string(input, budget)` remove chunks,
+  then bytes. Reports show original size, minimal size and the bytes.
+- `property_bytes(n, alphabet, max_len)` generates byte strings of length
+  `0..max_len` from `alphabet`. Pair it with `check_bytes` to shrink a failure.
+- `check_shrink(input, budget = 256)` takes a custom shrinker
+  `Shrink(value) -> Value, bool` before the predicate. It walks only failing
+  candidates, within the budget, and reports the seed, input and shrunk value.
+  The shrinker returns the next candidate and whether to continue:
 
-All generated/range/byte failure messages include the seed where applicable
-(`--seed S --case I` or `--seed S:`), and are deterministic for the same seed
-and selection.
+```goose
+fn toward_zero(n: i64) -> i64, bool {
+    if n == 0 { return 0, false; }
+    return n - 1, true;
+}
+// t.check_shrink(9, 20, toward_zero) { n => n != 9 && n != 4 };
+```
 
-## Processes, sandbox and diagnostics
+## Processes
 
 `import process from "../process";` adds `t.command`, `t.capture`, `t.run`,
 `t.expect` and sandbox helpers.
 
 - `t.command(argv, input = "", cwd = "", timeout_ms = 10000, limit = 65536,
-  environment = [])` keeps the legacy `128+signal` status encoding and returns
+  environment = [])` keeps the legacy `128+signal` status and returns
   `(status, stdout, stderr)`.
 - `t.expect(argv)` or `t.expect(argv, opts, expected = 0, reason = "")` returns
-  `(stdout, stderr)` and rejects signaled children even when `expected` is 143.
-  `t.capture` and `t.run` distinguish signals as `-128-signal`. Timeout is -2,
-  overflow -3. No shell is added. Use absolute executables for predictable
-  resolution.
-- `ProcessOptions` fields include `input`, `cwd`, `timeout_ms`, `limit`,
-  `environment` and `clear_environment`. Entries overlay the inherited
-  environment by default. `clear_environment: true` replaces it, even with no
-  entries. Legacy `command` and `capture` replace only for nonempty entries.
-  Diagnostics print variable names, not values. Use `--keep-failed` for failed
-  scratch directories.
-- Failure diagnostics always include full quoted argv, cwd, env mode, stdout
-  and stderr size and content, including an explicit `(0 bytes)` marker. Long
-  streams keep a bounded head and tail with an explicit
-  `... [N bytes omitted] ...` marker; output is never silently truncated.
-  `--keep-failed` prints `preserved scratch: <path>` in the failure and retains
-  the scratch directory; the wrapper also reports `Preserved fixtures: <path>`.
-- `t.raw_args()` returns suite arguments after the runner's `--` separator and
-  `t.first_raw_arg()` returns the first or an empty string. The runner exports
-  `GOOSE_TEST_SUITE_ARGC`, so `raw_args` uses the trailing count and never
-  depends on the fixed runner argument layout.
+  `(stdout, stderr)` and rejects signaled children, even when `expected` is 143.
+  `t.capture` and `t.run` report signals as `-128-signal`. They return -2 for a
+  timeout and -3 for output overflow. No shell is involved.
+- `ProcessOptions` has `input`, `cwd`, `timeout_ms`, `limit`, `environment` and
+  `clear_environment`. Environment entries overlay the inherited environment.
+  `clear_environment: true` replaces it, even with no entries. The legacy
+  commands replace only for nonempty entries. Diagnostics print variable names,
+  never values.
+- Failures include full quoted argv, cwd, env mode, stdout and stderr sizes and
+  content, with an explicit `(0 bytes)` marker. Long output keeps a bounded head
+  and tail with `... [N bytes omitted] ...`; it is never silently cut.
+- `--keep-failed` keeps failed scratch directories. The failure prints
+  `preserved scratch: <path>` and the wrapper prints `Preserved fixtures: <path>`.
+- `t.raw_args()` returns the suite arguments after `--`, and `t.first_raw_arg()`
+  returns the first or an empty string. The runner exports
+  `GOOSE_TEST_SUITE_ARGC`, so `raw_args` uses the trailing count and does not
+  depend on the runner's fixed argument layout.
 
-Sandbox lifetime and link helpers are described under fixtures above.
-`examples/helpers.goose` shows scoped `in_sandbox`, `preserve`, `reject`,
-`invoke_in`, sibling links and `expect_files`.
+## Runner controls, reports and exit codes
 
-## Runner controls, reports and counts
+- `--timeout N` is a per-backend deadline in seconds (default 300). Debug runs
+  include TinyCC startup. Commands reserve 100 ms for group cleanup. Processes
+  that leave the process group on purpose are not contained.
+- `--fail-fast` uses one worker. `--strict` rejects skips, pending outcomes and
+  tests, rows or iterations with no framework checks. Declare
+  `expect_assertions(n)` and `expect_cases(n)` at the start of the test; they are
+  checked on full runs only.
+- `--allow-skipped` lets a run with only skips or pending outcomes exit 0.
+  Without it, such a run exits 4 and prints `UNRUN: no passing outcomes`.
+  `--fail-on-skipped` exits 1 when any skip or pending outcome exists.
+- Exit codes: 0 pass, 1 test failure or fail-on-skipped, 2 usage or report
+  configuration error, 3 compile/link/check failure, 4 unrun (only skips or
+  pending), 124/137 timeout or forced kill.
+- `--approve` enables snapshot creation and updates.
 
-- `--timeout N` sets a per-backend deadline in seconds (default 300), not a
-  compiler build limit. Debug includes TinyCC startup. Commands reserve 100 ms
-  for group cleanup. Processes deliberately escaping the process group are not
-  contained.
-- `--fail-fast` uses one worker. `--quiet` hides PASS lines; `--timings`
-  or `--verbose` shows durations. `--strict` rejects skips, pending outcomes and
-  tests, rows or generated iterations with no framework checks; declare
-  `expect_assertions(n)` and/or `expect_cases(n)` at the start (checked on full
-  runs only).
-- `--allow-skipped` permits a run whose only outcomes are skipped/pending
-  (exit 0). Without it a skipped-only or pending-only run exits 4 and prints
-  `UNRUN: no passing outcomes`; `--fail-on-skipped` exits 1 when any
-  skip/pending exists. Exit codes: 0 pass, 1 test failure or fail-on-skipped, 2
-  usage/report configuration, 3 compile/link/check failure, 4 unrun
-  (skipped/pending only), 124/137 timeout or forced kill.
-- `--failed` replays recorded failures from
-  `.cache/goose/history/<suite>.failed`; partial runs retain unselected failures.
-  `--approve` enables snapshot creation/update and approval history.
-- JSONL has one object per emitted outcome with `name`, `label`, `status`
-  (`pass`, `fail`, `skip`, `pending`), `iterations`, `ns`, `message`, plus one
-  final `{"type":"summary",...}` per backend with `passed`, `failed`, `skipped`,
-  `pending`, `approved`, `functions`, `iterations`, `assertions`, `seed`,
-  `suite` and `label`. JUnit has one `<testcase>` per emitted outcome (same
-  counts), `<testsuite tests=... failures=... skipped=... pending=... approved=...
-  functions=... iterations=... assertions=... suite=... label=...>`. `verify`
-  writes both labeled backends into JSONL and a `<testsuites>` wrapper in JUnit.
-  `verify-many` writes all per-suite/per-backend reports in requested suite
-  order and prints one `aggregate:` line. If a backend fails before running
-  (compile, preflight or timeout), it prints a labeled failed boundary, counts
-  one failure, and adds a matching summary JSON line and JUnit testcase so
-  aggregate counts still equal the per-suite boundaries.
-- Count meanings: `functions` is the number of `test_*` functions and equals
-  plain `list` lines; emitted outcomes (`passed + failed + skipped + pending`)
-  equal `list --rows` lines; `iterations` counts row/check/property iterations
-  separately (row outcomes also increment iterations; property iterations are
-  counted but not emitted as passed rows); `assertions` counts framework checks
-  including explicit `t.fail`. `check` validates both debug frontend and native
-  build/link; it does not execute tests. All commands use one canonical
-  percent-encoded row ID and the same suite label (`debug`/`native` under
-  `verify`, or `GOOSE_TEST_LABEL_OVERRIDE` during `verify-many`).
-- `tests/feedback.sh` covers the framework regressions in
-  `docs/plans/goose-test-feedback.md`; `make test` runs it with `check.sh`,
-  `hostile.sh` and `cache.sh`. The scanner is cached by toolchain and source
-  content. Native builds run the Goose frontend and relink dependencies; the
-  default Linux `cc` path reuses only the compiled object for an unchanged
-  preprocessed program. `GOOSE_CC` or `GOOSE_TEST_CACHE=0` bypasses this object
-  cache. Delete `.cache/goose/gt-*` and `.cache/goose/discover-*` when changing
-  system toolchains. Never share a writable compiler cache with untrusted
-  builds. `tools/benchmark.sh` measures cold/warm native builds and the
-  row-vs-function partition; measured cold native build+run = 2112 ms and warm
-  runs = 389/369/403 ms on this VM. Timings are local observations, not portable
-  promises.
+JSONL has one object per emitted outcome with `name`, `label`, `status`
+(`pass`, `fail`, `skip`, `pending`), `iterations`, `ns` and `message`. Each backend
+ends with `{"type":"summary",...}` listing `passed`, `failed`, `skipped`,
+`pending`, `approved`, `functions`, `iterations`, `assertions`, `seed`, `suite`
+and `label`. JUnit has one `<testcase>` per outcome and a `<testsuite>` with the
+same counts plus `functions`, `iterations`, `assertions`, `suite` and `label`.
+`verify` writes both backends into one JSONL and wraps JUnit in `<testsuites>`.
+`verify-many` writes reports in requested suite order and prints one `aggregate:`
+line. If a backend fails before running (compile, preflight or timeout), the
+report gets a labeled failed boundary, one failure, a summary JSON line and a
+JUnit testcase, so totals still match.
 
-## Benchmarks
+Counts: `functions` is the number of `test_*` functions and matches `list` lines.
+`passed + failed + skipped + pending` matches `list --rows` lines. `iterations`
+counts row, check and property iterations. Row outcomes also count as
+iterations; property iterations are counted but not emitted as passed rows.
+`assertions` counts framework checks, including explicit `t.fail`.
 
-`make bench` runs the assertion microbenchmark and `benchmarks/runner.sh`:
-named/indexed/generated scaling, failed-row replay, worker success/crash loads,
-cold/warm builds, an optional downstream project suite (`BENCH_PROJECT`
-pointing at a checkout that has `goose/tests/description.goose`), large JSON/binary failures and tiny process capture with default
-versus small buffers. Use `BENCH_RUNS=1` for a quick pass. `make bench` is not
-part of `make test`; compare locally, timings are not promises.
+## Development
 
-Design boundaries: rows in one test share state and run serially (use the
-function-partition convention for workers); Goose function values are
-compile-time only, so custom shrinking uses compile-time callback chains
-(`check_shrink`, `property_bytes`) rather than stored callbacks; process and
-runner support target Linux/POSIX x86-64. Measured snapshots, build timings and
-benchmark rows are recorded in [docs/plan.md](docs/plan.md).
+`make test` checks formatting and compilation, then runs `tests/check.sh`,
+`portable.sh`, `hostile.sh`, `cache.sh` and `feedback.sh`. `feedback.sh` covers
+the framework regression cases. `make bench` runs the assertion microbenchmark
+and `benchmarks/runner.sh`. Benchmarks are not part of `make test`. Use
+`BENCH_RUNS=1` for a quick pass, and `BENCH_PROJECT=<checkout>` to include a
+downstream project suite.
+
+Cache behavior: the scanner is cached by toolchain and source content. Native
+builds relink dependencies, and the default Linux `cc` path reuses only the
+compiled object when the preprocessed program is unchanged. Set `GOOSE_CC` or
+`GOOSE_TEST_CACHE=0` to bypass that object cache. Delete `.cache/goose/gt-*` and
+`.cache/goose/discover-*` after changing the system toolchain. Never share a
+writable compiler cache with untrusted builds.
+
+Design limits: rows in one test share state and run serially. Goose function
+values exist only at compile time, so custom shrinking uses compile-time
+callbacks (`check_shrink`, `property_bytes`) instead of stored functions. The
+runner and process support target Linux/POSIX x86-64.
+
+See [API.md](API.md) for the suite API and [docs/plan.md](docs/plan.md) for the
+design and measurements.
