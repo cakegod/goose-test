@@ -20,8 +20,8 @@ fn test_double(t: Test&) {
 }
 ```
 
-Run it with the launcher by path or from `PATH`. You do not need a config file,
-test registration, generated files in `tests/`, or project imports.
+Run it with the launcher by path or from `PATH`. The launcher finds tests in
+`tests/` and needs no configuration, registration or project imports.
 
 ```sh
 goose-test                              # native backend, tests/*.goose
@@ -40,16 +40,16 @@ The harness provides `import testing;` and, when a suite needs processes,
 With `--strict`, a test with no framework assertions fails. Use process
 isolation for code that can crash or call `exit`. On an assertion failure the
 runner prints the matching source line from the suite when it can find it (up to
-240 bytes). It shows the line; it does not expand macros or evaluate
-expressions.
+240 bytes). It prints the line as written. Macros are not expanded and
+expressions are not evaluated.
 
 ## Project configuration
 
 Project mode (`goose-test` with no command) reads an optional `goose-test.conf`.
-Each line is a literal `key=value` with no quoting or substitution. Lines that
-start with `#` are comments. Defaults come first. Later lines win, and command
-line options override file settings. Use `--profile NAME` to load `profile.NAME.*`
-settings.
+Each line is a literal `key=value`. The file has no quoting or substitution.
+Lines that start with `#` are comments. Defaults come first. Later lines win, and
+command line options override file settings. Use `--profile NAME` to load
+`profile.NAME.*` settings.
 
 ```ini
 path=tests
@@ -93,9 +93,9 @@ the signatures. The explicit commands (`run`, `build`, `list`, `check`,
 private scratch space. Rows inside one function always run serially.
 
 A child that exits early is a `CRASH`. A deadline expiry is a `TIMEOUT`. Both
-count as failures in reports and in replay history. `timeout` is a per-backend
-run limit in seconds, not a build limit. `--retries N` retries failed or timed
-out work up to N more times. Only the final attempt enters the reports.
+count as failures in reports and in replay history. `timeout` limits each
+backend run, in seconds. It does not limit builds. `--retries N` retries failed
+or timed out work up to N more times. Only the final attempt enters the reports.
 
 ## Explicit commands
 
@@ -148,7 +148,7 @@ up, and may set `GOOSE_TEST_SOURCE_DIR`, `GOOSE_TEST_SOURCE_FILE`,
 
 Use a module filename that is a valid Goose identifier. Do not use `std`, `os`,
 `json` or `goose_test_runner`; the generated harness reserves those names.
-Top-level `test_*` declarations are called directly. You do not write a `main`.
+Top-level `test_*` declarations are called directly. No `main` is needed.
 Plain relative package imports work. Generated code goes under `.cache/goose`.
 
 ```goose
@@ -227,7 +227,8 @@ uses a fresh directory for each backend.
 
 - `write_fixture(root, relative, data)` writes a file and creates parent
   directories. It does not follow symlinks below `root` and replaces files
-  atomically. It is a convenience for trusted tests, not a security boundary.
+  atomically. Use it only for trusted tests. It does not protect against
+  untrusted input.
 - `make_fixture_dir(root, relative)` creates an empty directory tree.
 - `fixture(root, relative, data)` writes a file and returns its path.
 - `copy_fixture(relative, root, destination)`, `read_fixture(relative)` and
@@ -306,7 +307,7 @@ fn toward_zero(n: i64) -> i64, bool {
 - `t.expect(argv)` or `t.expect(argv, opts, expected = 0, reason = "")` returns
   `(stdout, stderr)` and rejects signaled children, even when `expected` is 143.
   `t.capture` and `t.run` report signals as `-128-signal`. They return -2 for a
-  timeout and -3 for output overflow. No shell is involved.
+  timeout and -3 for output overflow. The runner does not start a shell.
 - `ProcessOptions` has `input`, `cwd`, `timeout_ms`, `limit`, `environment` and
   `clear_environment`. Environment entries overlay the inherited environment.
   `clear_environment: true` replaces it, even with no entries. The legacy
