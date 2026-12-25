@@ -4,7 +4,9 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 cache="$root/.cache/goose"
 export GOOSE_HOME="$cache/home" TMPDIR="$cache/tmp" XDG_CACHE_HOME="$cache/xdg"
-mkdir -p "$GOOSE_HOME" "$TMPDIR" "$XDG_CACHE_HOME"
+if [[ ! -d $GOOSE_HOME || ! -d $TMPDIR || ! -d $XDG_CACHE_HOME ]]; then
+    mkdir -p "$GOOSE_HOME" "$TMPDIR" "$XDG_CACHE_HOME"
+fi
 release=goose-v2026.6-linux-x64
 compiler=${GOOSE_BIN:-"$cache/$release/goose"}
 if [[ ${1:-} == install ]]; then

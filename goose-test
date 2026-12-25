@@ -5,11 +5,13 @@ compiler=${GOOSE_WRAPPER:-"$here/tools/goose"}
 action=${1:-project}; shift || true
 cache=.cache/goose
 scanner_path() {
-    mkdir -p "$cache"
+    [[ -d $cache ]] || mkdir -p "$cache"
     local compiler_path digest
     # The scanner has a closed set of dependencies: std/os, itself and its templates.
     compiler_path=$("$compiler" compiler-path)
-    digest=$(sha256sum "$compiler_path" "$here/discover.goose" "$here"/runner/*.inc "$(dirname "$compiler_path")"/stdlib/*.goose | sha256sum)
+    local compiler_dir=${compiler_path%/*}
+    if [[ $compiler_dir == "$compiler_path" ]]; then compiler_dir=.; fi
+    digest=$(sha256sum "$compiler_path" "$here/discover.goose" "$here"/runner/*.inc "$compiler_dir"/stdlib/*.goose | sha256sum)
     scanner="$cache/discover-${digest%% *}"
     if [[ ! -x $scanner ]]; then
       # Goose writes a shared discover.c even when the output binaries differ.
@@ -348,7 +350,9 @@ fi
 source_file=$1; shift
 source_file=${source_file#./}
 [[ ${source_file#.cache/goose/} =~ ^([a-zA-Z0-9_-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.goose$ && -f $source_file ]] || { echo "Invalid suite path: $source_file" >&2; exit 2; }
-module=$(basename "$source_file" .goose)
+module=${source_file##*/}; module=${module%.goose}
+suite_dir=.
+if [[ $source_file == */* ]]; then suite_dir=${source_file%/*}; fi
 backend_option=; mode=parallel; jobs=1; filter=; seed=1; selected=-1; case_set=0; json=; junit=; failed=0; deadline=300; flags=; keep=0; approve=0
 suite_args=()
 need_value() {
@@ -411,7 +415,7 @@ fi
 if [[ $json != - ]]; then validate_report JSON "$json"; fi
 validate_report JUnit "$junit"
 cache=.cache/goose
-mkdir -p "$cache"
+[[ -d $cache ]] || mkdir -p "$cache"
 scratch=$(mktemp -d "$cache/test.XXXXXXXX")
 stream=
 if [[ $json == - ]]; then
@@ -453,7 +457,7 @@ if [[ $flags == *--fail-fast* ]]; then jobs=1; fi
 if [[ $flags == *--verbose* ]]; then export GT_VERBOSE=1; fi
 export GOOSE_TEST_SUITE="$source_file"
 export GOOSE_TEST_SOURCE_FILE="$PWD/$source_file"
-export GOOSE_TEST_SOURCE_DIR="$(dirname "$GOOSE_TEST_SOURCE_FILE")"
+export GOOSE_TEST_SOURCE_DIR="${GOOSE_TEST_SOURCE_FILE%/*}"
 export GOOSE_TEST_REPO="${GOOSE_TEST_REPO:-$PWD}"
 if ((approve)); then
     export GOOSE_TEST_APPROVE_DIR="$PWD/$scratch/proposals" GOOSE_TEST_APPROVE_LOG="$scratch/approvals.log"
@@ -472,7 +476,7 @@ prepare_wrap() {
     rm -rf -- "$wrap"
     mkdir -p "$wrap" || return $?
     local root="$PWD" dir_path cur_root="$PWD" cur_wrap="$wrap"
-    dir_path=$(dirname "$source_file")
+    dir_path=$suite_dir
     local final_root="$PWD/$dir_path"
     local -a parts=()
     if [[ $dir_path != . ]]; then
@@ -502,7 +506,7 @@ prepare_wrap() {
         ln -s -- "$root/$cache/$input" "$wrap/$cache/$input" || return $?
     fi
     local base
-    base=$(basename "$source_file")
+    base=${source_file##*/}
     for entry in "$cur_root"/* "$cur_root"/.[!.]*; do
         [[ -e $entry || -L $entry ]] || continue
         name=${entry##*/}
@@ -538,11 +542,11 @@ run() {
         local hash
         hash=$(printf '%s' "$source_file/$backend" | sha256sum) || return $?
         export GT_BUILD="$PWD/$cache/gt-${hash%% *}"
-        mkdir -p "$GT_BUILD" || return $?
+        [[ -d $GT_BUILD ]] || mkdir -p "$GT_BUILD" || return $?
         exec 8>"$GT_BUILD/build.lock" || return $?
         flock 8 || return $?
         ln -sfnT "$here" "$GT_BUILD/framework" || return $?
-        if ! "$scanner" "$source_file" "$module" "../../../$(dirname "$source_file")" "$backend" "$GT_BUILD/main.goose"; then
+        if ! "$scanner" "$source_file" "$module" "../../../$suite_dir" "$backend" "$GT_BUILD/main.goose"; then
             emit_early_report 3 "suite failed before running (exit 3)"
             return 3
         fi
