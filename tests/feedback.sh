@@ -227,8 +227,9 @@ must_grep M9_verify_many_fail '[debug] goose runtime error: helper helper at tes
 must_grep M9_verify_many_fail '[native] goose runtime error: helper helper at tests/feedback/helper_bad.goose:2'
 must_grep M9_verify_many_fail 'aggregate: 8 passed, 2 failed, 0 skipped; 6 iterations; functions=4, assertions=8, pending=0, approved=0, suites=2'
 must_grep M9_verify_many_fail '[debug] 0 passed, 1 failed, 0 skipped; 0 iterations; functions=0, assertions=0, pending=0, approved=0, seed=1'
-must_line_count M9_many_fail_json "$out/many_fail.jsonl" 12
+must_line_count M9_many_fail_json "$out/many_fail.jsonl" 14
 grep -Fq '{"type":"summary","label":"debug","suite":"tests/feedback/helper_bad.goose","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":0,"iterations":0,"assertions":0,"seed":1}' "$out/many_fail.jsonl" || fail 'M9 verify-many fail JSON missing debug boundary'
+grep -Fq '{"name":"suite error","label":"debug","status":"fail","iterations":0,"ns":0,"message":"suite failed before running (exit 3)"}' "$out/many_fail.jsonl" || fail 'M9 verify-many fail JSON missing debug event'
 file_count M9_many_fail_xml "$out/many_fail.xml" '<testsuite ' 4
 file_count M9_many_fail_xml "$out/many_fail.xml" 'suite="tests/feedback/helper_bad.goose" label="native">' 1
 
@@ -308,6 +309,66 @@ must_grep L1_locations 'locations.goose:41: failure: duplicate case id: dup'
 must_grep L1_locations '1 passed, 12 failed, 0 skipped; 1 iterations; functions=12, assertions=9'
 must_not_grep L1_locations 'testing/testing.goose:'
 must_not_grep L1_locations 'process/process.goose:'
+
+# R1: runner aggregation, early-failure reports, report paths, rows and project list.
+run_status R1_verify_compile 3 ./goose-test verify tests/feedback/helper_bad.goose --quiet --json "$out/vcompile.jsonl" --junit "$out/vcompile.xml"
+grep -Fq '{"name":"suite error","label":"debug","status":"fail","iterations":0,"ns":0,"message":"suite failed before running (exit 3)"}' "$out/vcompile.jsonl" || fail 'R1 verify compile JSON missing debug event'
+grep -Fq '"type":"summary","label":"debug","suite":"tests/feedback/helper_bad.goose","passed":0,"failed":1' "$out/vcompile.jsonl" || fail 'R1 verify compile JSON missing debug summary'
+grep -Fq '<testcase name="suite error" classname="debug"><failure>suite failed before running (exit 3)</failure></testcase>' "$out/vcompile.xml" || fail 'R1 verify compile JUnit missing debug failure'
+run_status R1_timeout_report 124 ./goose-test run tests/hostile.goose --filter test_spin --timeout 1 --json "$out/timeout.jsonl" --junit "$out/timeout.xml"
+grep -Fq '{"name":"suite error","label":"","status":"fail","iterations":0,"ns":0,"message":"suite timed out after 1s"}' "$out/timeout.jsonl" || fail 'R1 timeout JSON missing failure event'
+grep -Fq '"type":"summary","label":"","suite":"tests/hostile.goose","passed":0,"failed":1' "$out/timeout.jsonl" || fail 'R1 timeout JSON missing summary'
+grep -Fq '<failure>suite timed out after 1s</failure>' "$out/timeout.xml" || fail 'R1 timeout JUnit missing failure'
+run_status R1_verify_rc 1 ./goose-test verify tests/feedback/verify_rc.goose --quiet --json "$out/vrc.jsonl" --junit "$out/vrc.xml"
+must_grep R1_verify_rc '[debug] 0 passed, 1 failed, 0 skipped'
+must_grep R1_verify_rc '[native] UNRUN: no passing outcomes'
+grep -Fq '"label":"debug"' "$out/vrc.jsonl" || fail 'R1 verify rc JSON missing debug'
+grep -Fq '"label":"native"' "$out/vrc.jsonl" || fail 'R1 verify rc JSON missing native'
+rm -f .cache/goose/history/tests/feedback/history_union.goose.failed
+run_status R1_history_union 1 ./goose-test verify tests/feedback/history_union.goose --quiet
+must_grep R1_history_union '[debug] 0 passed, 1 failed'
+must_grep R1_history_union '[native] 1 passed, 0 failed'
+grep -Fqx 'history_union::test_backend_split' .cache/goose/history/tests/feedback/history_union.goose.failed || fail 'R1 verify history lost debug failure after native pass'
+run_status R1_history_many 1 ./goose-test verify-many tests/feedback/history_union.goose --quiet
+grep -Fqx 'history_union::test_backend_split' .cache/goose/history/tests/feedback/history_union.goose.failed || fail 'R1 verify-many history lost debug failure after native pass'
+run_status R1_history_replay 0 ./goose-test run tests/feedback/history_union.goose --failed --native --quiet
+must_grep R1_history_replay '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
+run_status R1_vm_filter 0 ./goose-test verify-many tests/feedback/counts.goose tests/feedback/labels.goose --filter test_plain --quiet
+must_grep R1_vm_filter 'aggregate: 2 passed, 0 failed, 0 skipped; 0 iterations; functions=2, assertions=2, pending=0, approved=0, suites=1'
+must_not_grep R1_vm_filter 'labels.goose'
+run_status R1_vm_nomatch 2 ./goose-test verify-many tests/feedback/counts.goose tests/feedback/labels.goose --filter nomatch_xyz --quiet
+must_grep R1_vm_nomatch 'No matching tests'
+run_status R1_vm_failfast 1 ./goose-test verify-many tests/negative.goose tests/feedback/counts.goose --suite-jobs 1 --fail-fast --quiet
+must_grep R1_vm_failfast 'aggregate: 0 passed, 2 failed, 0 skipped; 0 iterations; functions=2, assertions=2, pending=0, approved=0, suites=1'
+must_not_grep R1_vm_failfast 'counts::'
+run_status R1_vm_skip_pass 0 ./goose-test verify-many tests/feedback/env_gate.goose tests/feedback/counts.goose --suite-jobs 2 --quiet
+must_grep R1_vm_skip_pass 'aggregate: 8 passed, 0 failed, 2 skipped; 6 iterations; functions=6, assertions=8, pending=0, approved=0, suites=2'
+run_status R1_bad_report 2 ./goose-test run tests/feedback/counts.goose --json "$out/no-such-dir/report.jsonl" --quiet
+must_grep R1_bad_report 'Cannot write JSON report:'
+run_status R1_bad_agg 2 ./goose-test verify-many tests/feedback/counts.goose --junit "$out/no-such-dir/report.xml" --quiet
+must_grep R1_bad_agg 'Cannot write JUnit report:'
+must_not_grep R1_bad_agg 'counts::'
+run_status R1_rows_filter 1 ./goose-test list tests/feedback/labels.goose --rows --filter 'test_labels[absent]'
+must_grep R1_rows_filter 'no rows matched'
+must_not_grep R1_rows_filter 'labels::test_labels'
+run_status R1_rows_case 1 ./goose-test list tests/feedback/labels.goose --rows --case 999
+must_grep R1_rows_case 'no rows matched'
+must_not_grep R1_rows_case 'labels::test_labels'
+repo=$PWD
+mkdir -p "$out/proj/tests"
+printf 'fn test_dup(t: Test&) {}\nfn test_dup(t: Test&) {}\n' > "$out/proj/tests/dup.goose"
+run_status R1_proj_dup 3 bash -c 'cd "$1" && exec "$2" --list' _ "$out/proj" "$repo/goose-test"
+must_grep R1_proj_dup 'duplicate test: test_dup'
+rm "$out/proj/tests/dup.goose"
+printf 'fn test_ok(t: Test&) {}\n' > "$out/proj/tests/std.goose"
+run_status R1_proj_reserved 3 bash -c 'cd "$1" && exec "$2" --list' _ "$out/proj" "$repo/goose-test"
+must_grep R1_proj_reserved 'suite module name conflicts with framework package: std'
+rm -rf .cache/goose/feedback-snapshot .cache/goose/history/tests/feedback/snapshot.goose.approved
+run_status R1_verify_approve 0 ./goose-test verify tests/feedback/snapshot.goose --approve --quiet
+must_grep R1_verify_approve '[debug] APPROVE snapshot::test_snapshot:'
+must_grep R1_verify_approve '[native] 1 passed, 0 failed'
+grep -Fq 'suite tests/feedback/snapshot.goose label debug' .cache/goose/history/tests/feedback/snapshot.goose.approved || fail 'R1 approval log missing debug entry'
+if [[ $(grep -Fc 'suite tests/feedback/snapshot.goose' .cache/goose/history/tests/feedback/snapshot.goose.approved) != 1 ]]; then fail 'R1 approval log duplicated entries'; fi
 
 # M16: docs paths and commands exist (full docs are also run manually).
 for doc in README.md API.md docs/plan.md; do

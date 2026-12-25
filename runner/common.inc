@@ -135,13 +135,19 @@ fn start_suite(){
     if rows_mode {
         var listed=0;
         var listed_out:u8[>..]=[];
+        let row_selected = opts.selected >= 0 || opts.label.len > 0;
         for id in ids {
             var found=false;
             for result in results {if result.id==id {found=true; break;}}
             if !found {continue;}
             for result in results {
                 if result.id!=id {continue;}
-                if result.rows.len==0 || result.message.len>0 {format(listed_out,key(id),"\n"); listed++;}
+                if result.rows.len==0 {
+                    if row_selected && result.message.len>0 {continue;}
+                    format(listed_out,key(id),"\n"); listed++;
+                    continue;
+                }
+                if result.message.len>0 {format(listed_out,key(id),"\n"); listed++;}
                 for row in result.rows {format(listed_out,key(id),"[",row_id(row),"]\n"); listed++;}
             }
         }

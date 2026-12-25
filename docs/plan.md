@@ -121,7 +121,12 @@ callbacks, so there are no runtime callback objects. Reports are explicit JSONL
 and JUnit files. In `verify-many`, thread and suite isolation preserve one
 ordered boundary per requested suite/backend; process isolation preserves one
 ordered boundary per scheduled native function/backend. Both add a synthetic
-failed summary/testcase when a scheduled run fails before producing results.
+failed event, summary and testcase when a scheduled run fails before producing
+results. Multi-backend runs union per-backend failure histories, and `--failed`
+retains a label until every backend passes it. Report destinations are validated
+before launching suites, and single-backend timeouts or early failures write the
+same synthetic failure report. Project `--list` validates duplicate tests and
+reserved module names through the index scanner.
 Process adaptation targets Linux POSIX x86-64, matching the
 project CI; isolation is tested separately from contained worker recovery for
 detached processes and abrupt exits.

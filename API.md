@@ -57,6 +57,9 @@ fn check_name<T>(t: T&, actual: u8[:], file: u8[:] = src_file(), line: i64 = src
 ```
 
 Without forwarding, the reported line is the assertion inside the helper.
+Built-in helpers that validate their arguments (for example `cases(0)`,
+`property_bytes`, `named("")`, `write_fixture`, process `expect` and `reject`)
+report the suite line that called them.
 `t.context(key, value) { ... };` adds context on failure. `done_row()` exits
 through nested contexts. `row_return` is the compatibility spelling. Use
 `check_bytes` for byte shrinking (`check_string` is an alias).
@@ -65,7 +68,8 @@ through nested contexts. `row_return` is the compatibility spelling. Use
 
 Prefer `sandbox`, `fixture`, `make_fixture_dir`, `read_fixture`, `entry_names`,
 `file_exists`, `dir_exists`, `exists`, `absent` and `file_equal`. `entries`
-returns raw directory data; `entry_names` returns NUL-separated names.
+returns raw directory data; `entry_names` returns NUL-separated names and
+preserves names containing newlines.
 `embed_fixture` is a runtime compatibility alias, not `embed_file`.
 
 With `import process`, use:

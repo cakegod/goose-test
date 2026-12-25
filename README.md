@@ -106,11 +106,20 @@ Rows inside one function always run serially.
 - `--debug` or `--native` picks one backend.
 - `--quiet` hides PASS lines. `--strict` fails tests with no counted
   assertions, and also rejects skipped or pending outcomes.
-- `--json FILE` and `--junit FILE` write machine-readable reports.
-- `--failed` reruns recorded failures. `run --approve` and `verify --approve`
-  update snapshots.
+- `--json FILE` and `--junit FILE` write machine-readable reports. Report
+  destinations are checked before tests run. A backend that times out or fails
+  before producing results writes a synthetic suite error event, summary and
+  JUnit testcase instead of leaving missing or stale reports.
+- `--failed` reruns recorded failures. After `verify`, project `--both` and
+  `verify-many`, a failure from either backend stays recorded until all backends
+  pass it. `run --approve` and `verify --approve` update snapshots and write one
+  approval log entry per update.
 - `--jobs N`, `--suite-jobs N`, `--timeout SECONDS` and `--retries N` set limits.
 - `--isolation thread|suite|serial|process` overrides the config.
+- `verify-many --filter` skips suites with no matching functions (and fails
+  with exit 2 if none match). `--fail-fast` stops scheduling new suites after a
+  failure. `list SUITE --rows` fails with `no rows matched` when a row filter or
+  `--case` selects nothing.
 
 Exit codes: 0 pass, 1 test failure, 2 usage error, 3 compile or link failure
 from `check` or native builds, 4 only skips or pending results, 124 or 137

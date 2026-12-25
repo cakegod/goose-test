@@ -58,6 +58,54 @@ HELP
         echo '  --suite-jobs N   Concurrent suites (default 1). No snapshot approval, retries or suite arguments.'
     fi
 }
+validate_report() {
+    local kind=$1 path=$2 dir
+    [[ -n $path ]] || return 0
+    dir=$(dirname -- "$path")
+    if [[ ! -d $dir || ! -w $dir || -d $path || ( -L $path && ! -e $path ) ]]; then
+        echo "Cannot write $kind report: $path" >&2
+        exit 2
+    fi
+    if [[ -e $path && ! -w $path ]]; then echo "Cannot write $kind report: $path" >&2; exit 2; fi
+}
+# Write a complete failure report when a backend stops before the runner can.
+write_failure_report() {
+    local label=$1 suite=$2 seed=$3 json_out=$4 xml_out=$5 rc=$6 message=$7
+    if [[ -n $json_out ]]; then
+        {
+            printf '{"name":"suite error","label":"%s","status":"fail","iterations":0,"ns":0,"message":"%s"}\n' "$label" "$message"
+            printf '{"type":"summary","label":"%s","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":0,"iterations":0,"assertions":0,"seed":%s}\n' "$label" "$suite" "$seed"
+        } >"$json_out" || return 0
+    fi
+    if [[ -n $xml_out ]]; then
+        {
+            printf '<testsuite tests="1" failures="1" skipped="0" pending="0" approved="0" functions="0" iterations="0" assertions="0" suite="%s" label="%s">\n' "$suite" "$label"
+            if [[ -n $label ]]; then printf '<testcase name="suite error" classname="%s"><failure>%s</failure></testcase>\n' "$label" "$message"
+            else printf '<testcase name="suite error"><failure>%s</failure></testcase>\n' "$message"; fi
+            printf '</testsuite>\n'
+        } >"$xml_out" || return 0
+    fi
+}
+emit_early_report() {
+    local rc=$1 message=$2
+    [[ -z ${GOOSE_TEST_LABEL_OVERRIDE:-} ]] || return 0
+    write_failure_report "${GT_LABEL:-}" "$source_file" "$seed" "$json" "$junit" "$rc" "$message"
+}
+# Union histories produced by parallel backends, then replace the real history.
+merge_histories() {
+    local dest=$1 source tmpf
+    shift
+    local -a sources=()
+    for source in "$@"; do [[ -f $source ]] && sources+=("$source"); done
+    (( ${#sources[@]} )) || return 0
+    mkdir -p "$(dirname -- "$dest")" || return 1
+    (
+        flock 9 || exit $?
+        tmpf=$(mktemp "${dest}.XXXXXX") || exit $?
+        { echo; awk 'NF' "${sources[@]}" | sort -u; } >"$tmpf" || { rm -f "$tmpf"; exit 1; }
+        mv -- "$tmpf" "$dest" || { rm -f "$tmpf"; exit 1; }
+    ) 9>"${dest}.lock"
+}
 case $action in
     help|--help|-h) usage; exit 0;;
     --version) echo 'goose-test (Goose v2026.6 API)'; exit 0;;
@@ -72,6 +120,7 @@ esac
 if [[ $action == verify-many || $action == project ]]; then
     files=(); opts=(); suite_jobs=1; agg_json=; agg_junit=; seed_value=1
     backends=(debug native); retries=0; retry_previous=0; isolation=thread
+    filter_value=; fail_fast=0
     declare -A groups=() artifacts=()
     targets=(); suite_count=
     if [[ $action == project ]]; then
@@ -84,7 +133,7 @@ if [[ $action == verify-many || $action == project ]]; then
         --suite-jobs) [[ ${2:-} =~ ^[1-9][0-9]{0,2}$ ]] || { echo 'Invalid --suite-jobs' >&2; exit 2; }; suite_jobs=$2; shift;;
         --json) (( $# >= 2 )) && [[ -n ${2:-} && $2 != --* ]] || { echo 'Missing value for --json' >&2; exit 2; }; agg_json=$2; shift;;
         --junit) (( $# >= 2 )) && [[ -n ${2:-} && $2 != --* ]] || { echo 'Missing value for --junit' >&2; exit 2; }; agg_junit=$2; shift;;
-        --jobs|--timeout|--filter|--seed|--case) (( $# >= 2 )) && [[ -n ${2:-} && $2 != --* ]] || { echo "Missing value for $1" >&2; exit 2; }; opts+=("$1" "$2"); [[ $1 == --seed ]] && seed_value=$2; shift;;
+        --jobs|--timeout|--filter|--seed|--case) (( $# >= 2 )) && [[ -n ${2:-} && $2 != --* ]] || { echo "Missing value for $1" >&2; exit 2; }; opts+=("$1" "$2"); [[ $1 == --seed ]] && seed_value=$2; [[ $1 == --filter ]] && filter_value=$2; shift;;
         --quiet|--verbose|--strict|--timings|--allow-skipped|--fail-on-skipped|--keep-failed|--fail-fast) opts+=("$1");;
         --debug|--native) echo 'verify-many always runs debug and native' >&2; exit 2;;
         --) echo 'verify-many does not accept suite arguments' >&2; exit 2;;
@@ -95,12 +144,34 @@ if [[ $action == verify-many || $action == project ]]; then
     done
     (( ${#files[@]} > 0 )) || { echo 'verify-many needs at least one suite path' >&2; exit 2; }
     if ! [[ $seed_value =~ ^[0-9]{1,18}$ ]]; then echo 'Invalid value for --seed' >&2; exit 2; fi
+    for opt in "${opts[@]}"; do [[ $opt == --fail-fast ]] && fail_fast=1; done
     for f in "${files[@]}"; do
       [[ ${f#.cache/goose/} =~ ^([a-zA-Z0-9_-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.goose$ && -f $f ]] || { echo "Invalid suite path: $f" >&2; exit 2; }
     done
     canonical() { realpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"; }
     if [[ -n $agg_json && -n $agg_junit ]]; then
       if [[ $agg_json == "$agg_junit" || ( -e $agg_json && -e $agg_junit && $agg_json -ef $agg_junit ) || $(canonical "$agg_json") == "$(canonical "$agg_junit")" ]]; then echo 'Use distinct report files' >&2; exit 2; fi
+    fi
+    validate_report JSON "$agg_json"
+    validate_report JUnit "$agg_junit"
+    if [[ -n $filter_value ]]; then
+      pattern=${filter_value%%[*}
+      kept=()
+      scanner_path
+      for f in "${files[@]}"; do
+        matched=0
+        keys=$("$scanner" --index "$f") || exit 3
+        while read -r _ item; do
+          [[ -n $item ]] || continue
+          if [[ $pattern == *::* ]]; then [[ $item == "$pattern" ]] && matched=1 || true
+          else [[ $item == *"$pattern"* ]] && matched=1 || true
+          fi
+          (( matched )) && break
+        done <<<"$keys"
+        (( matched )) && kept+=("$f")
+      done
+      files=("${kept[@]}")
+      if (( ${#files[@]} == 0 )); then echo 'No matching tests' >&2; exit 2; fi
     fi
     mkdir -p .cache/goose
     tmp=$(mktemp -d .cache/goose/aggregate.XXXXXXXX)
@@ -131,9 +202,13 @@ if [[ $action == verify-many || $action == project ]]; then
         export GT_REPLAY_INPUT="$tmp/$index.previous"
         cp "$cache/history/$f.failed" "$GT_REPLAY_INPUT"
       fi
+      if [[ $isolation != process && -f "$cache/history/$f.failed" ]]; then
+        cp "$cache/history/$f.failed" "$tmp/$index.base.history"
+      fi
       for backend in "${backends[@]}"; do
         for ((attempt=0; attempt<=10#$retries; attempt++)); do
-          rm -f "$tmp/$index.$backend.jsonl" "$tmp/$index.$backend.xml"
+          rm -f "$tmp/$index.$backend.jsonl" "$tmp/$index.$backend.xml" "$tmp/$index.$backend.history"
+          if [[ $isolation != process ]]; then export GT_HISTORY_OUT="$tmp/$index.$backend.history"; else unset GT_HISTORY_OUT || true; fi
           rc=0; modeopt=--$backend
           GOOSE_TEST_LABEL_OVERRIDE=$backend "$0" run "$f" "$modeopt" "${opts[@]}" "${task[@]}" --json "$tmp/$index.$backend.jsonl" --junit "$tmp/$index.$backend.xml" >"$tmp/$index.$backend.log" 2>&1 || rc=$?
           (( rc == 1 || rc == 124 || rc == 137 )) || break
@@ -143,14 +218,29 @@ if [[ $action == verify-many || $action == project ]]; then
       done
     }
     # Only the parent merges reports/status, in input order.
-    active=0
+    fail_seen() {
+      local rcfile r
+      for rcfile in "$tmp"/*.rc; do
+        [[ -f $rcfile ]] || continue
+        r=$(<"$rcfile")
+        case $r in 1|2|3|124|137) return 0;; esac
+      done
+      return 1
+    }
+    active=0; launched=0
     for i in "${!files[@]}"; do
-      if (( active >= suite_jobs )); then wait -n || { wait; exit 1; }; active=$((active-1)); fi
+      if (( active >= suite_jobs )); then
+        wait -n || true
+        active=$((active-1))
+        if (( fail_fast )) && fail_seen; then break; fi
+      fi
+      if (( fail_fast )) && fail_seen; then break; fi
       run_suite "$i" &
-      active=$((active+1))
+      active=$((active+1)); launched=$((launched+1))
     done
     wait
-    for f in "${files[@]}"; do
+    for ((li=0; li<launched; li++)); do
+      f=${files[$li]}
       for backend in "${backends[@]}"; do
         suffix=$backend
         rc=$(<"$tmp/$index.$backend.rc")
@@ -169,11 +259,23 @@ if [[ $action == verify-many || $action == project ]]; then
           fi
           printf '[%s] FAIL %s: suite failed before running (exit %s)\n' "$backend" "$f" "$rc"
           printf '[%s] 0 passed, 1 failed, 0 skipped; 0 iterations; functions=0, assertions=0, pending=0, approved=0, seed=%s\n' "$backend" "$seed_value"
-          printf '{"type":"summary","label":"%s","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":0,"iterations":0,"assertions":0,"seed":%s}\n' "$backend" "$f" "$seed_value" >"$tmp/$index.$suffix.jsonl"
+          {
+            printf '{"name":"suite error","label":"%s","status":"fail","iterations":0,"ns":0,"message":"suite failed before running (exit %s)"}\n' "$backend" "$rc"
+            printf '{"type":"summary","label":"%s","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":0,"iterations":0,"assertions":0,"seed":%s}\n' "$backend" "$f" "$seed_value"
+          } >"$tmp/$index.$suffix.jsonl"
           printf '<testsuite tests="1" failures="1" skipped="0" pending="0" approved="0" functions="0" iterations="0" assertions="0" suite="%s" label="%s">\n<testcase name="suite error" classname="%s"><failure>suite failed before running (exit %s)</failure></testcase>\n</testsuite>\n' "$f" "$backend" "$backend" "$rc" >"$tmp/$index.$suffix.xml"
         fi
         merge_rc "$rc"
       done
+      if [[ $isolation != process ]]; then
+        hist_sources=()
+        for backend in "${backends[@]}"; do
+          if [[ -f "$tmp/$index.$backend.history" ]]; then hist_sources+=("$tmp/$index.$backend.history")
+          elif [[ -f "$tmp/$index.base.history" ]]; then hist_sources+=("$tmp/$index.base.history")
+          fi
+        done
+        merge_histories "$cache/history/$f.failed" "${hist_sources[@]}" || true
+      fi
       index=$((index + 1))
     done
     if [[ -n $agg_json ]]; then
@@ -219,8 +321,8 @@ if [[ $action == verify-many || $action == project ]]; then
         done <"$sf"
       done
     done
-    if [[ $isolation == process && $status == 4 && $passed -gt 0 ]]; then status=0; fi
-    echo "aggregate: $passed passed, $failed failed, $skipped skipped; $iterations iterations; functions=$functions, assertions=$assertions, pending=$pending, approved=$approved, suites=${suite_count:-${#files[@]}}"
+    if [[ $status == 4 && $passed -gt 0 ]]; then status=0; fi
+    echo "aggregate: $passed passed, $failed failed, $skipped skipped; $iterations iterations; functions=$functions, assertions=$assertions, pending=$pending, approved=$approved, suites=${suite_count:-$launched}"
     exit "$status"
 fi
 (( $# )) || { usage "$action" >&2; exit 2; }
@@ -287,6 +389,8 @@ if [[ -n $json && -n $junit ]]; then
         echo 'Use distinct report files' >&2; exit 2
     fi
 fi
+validate_report JSON "$json"
+validate_report JUnit "$junit"
 cache=.cache/goose
 mkdir -p "$cache"
 scratch=$(mktemp -d "$cache/test.XXXXXXXX")
@@ -296,7 +400,6 @@ cleanup() {
 }
 trap cleanup EXIT
 history="$cache/history/$source_file.failed"
-mkdir -p "$(dirname "$history")"
 if ((failed)); then
     [[ -f $history ]] || { echo "No previous run of $source_file" >&2; exit 2; }
     cp "${GT_REPLAY_INPUT:-$history}" "$scratch/previous"
@@ -359,10 +462,13 @@ prepare_wrap() {
 }
 run() {
     local backend=$1
+    local history_out=${GT_HISTORY_OUT:-$history}
+    if [[ -z ${GT_HISTORY_OUT:-} ]]; then mkdir -p "$(dirname "$history")"; fi
     run_completed=0
     if [[ $action == verify ]]; then export GT_LABEL=$([[ $backend == serial ]] && echo debug || echo native)
     elif [[ -n ${GOOSE_TEST_LABEL_OVERRIDE:-} ]]; then export GT_LABEL=$GOOSE_TEST_LABEL_OVERRIDE
     else unset GT_LABEL || true; fi
+    if ((approve)); then rm -f "$scratch/approvals.log"; fi
     export GOOSE_TEST_TMP="$PWD/$scratch/$backend"
     mkdir "$GOOSE_TEST_TMP" || return $?
     local record=$scratch/$backend.record
@@ -379,9 +485,17 @@ run() {
         exec 8>"$GT_BUILD/build.lock" || return $?
         flock 8 || return $?
         ln -sfnT "$here" "$GT_BUILD/framework" || return $?
-        "$scanner" "$source_file" "$module" "../../../$(dirname "$source_file")" "$backend" "$GT_BUILD/main.goose" || return 3
+        if ! "$scanner" "$source_file" "$module" "../../../$(dirname "$source_file")" "$backend" "$GT_BUILD/main.goose"; then
+            emit_early_report 3 "suite failed before running (exit 3)"
+            return 3
+        fi
         if grep -q '^import goose_test_suite from' "$GT_BUILD/main.goose"; then
-            prepare_wrap || return $?
+            local wrap_rc=0
+            prepare_wrap || wrap_rc=$?
+            if (( wrap_rc != 0 )); then
+                emit_early_report "$wrap_rc" "suite failed before running (exit $wrap_rc)"
+                return "$wrap_rc"
+            fi
         fi
         if [[ -f $GT_BUILD/times ]]; then cp "$GT_BUILD/times" "$record.durations" || return $?; fi
         local cc=()
@@ -405,13 +519,13 @@ run() {
             if ! "$compiler" check "$GT_BUILD/main.goose" --offline >"$scratch/compile.log" 2>&1; then
                 cat "$scratch/compile.log" >&2
                 echo "Compile check failed: $source_file (debug)" >&2
-                exec 8>&-; return 3
+                exec 8>&-; emit_early_report 3 "suite failed before running (exit 3)"; return 3
             fi
             cmd=("$compiler" run "$GT_BUILD/main.goose" --offline --debug --)
         else
             if ! "$compiler" build "${cc[@]}" "$GT_BUILD/main.goose" --offline -o "$scratch/tests" >&2; then
                 echo "Native compile/link failed: $source_file (native)" >&2
-                exec 8>&-; return 3
+                exec 8>&-; emit_early_report 3 "suite failed before running (exit 3)"; return 3
             fi
             exec 8>&-
             if [[ $action == build ]]; then
@@ -433,25 +547,38 @@ run() {
         timeout -k 2 "$deadline" "${cmd[@]}" "${args[@]}" 8>&- || rc=$?
     fi
     exec 8>&-
-    if (( rc == 124 || rc == 137 )); then echo "Suite timed out after ${deadline}s ($source_file, $backend)" >&2; return "$rc"; fi
+    if (( rc == 124 || rc == 137 )); then
+        echo "Suite timed out after ${deadline}s ($source_file, $backend)" >&2
+        emit_early_report "$rc" "suite timed out after ${deadline}s"
+        return "$rc"
+    fi
     if [[ $action == list && $flags == *--rows* ]]; then
         if (( rc == 0 )); then cat "$scratch/$backend.record.rows" || return $?; fi
         return "$rc"
     fi
     if [[ $action != list ]]; then
-        if [[ ! -s $record || $(tail -n1 "$record") != "complete $rc" ]]; then echo "Suite exited without completing: $source_file ($backend)" >&2; return 1; fi
+        if [[ ! -s $record || $(tail -n1 "$record") != "complete $rc" ]]; then
+            echo "Suite exited without completing: $source_file ($backend)" >&2
+            emit_early_report 1 "suite failed before running (exit 1)"
+            return 1
+        fi
         if [[ -z ${GT_NATIVE_ARTIFACT:-} && -s $record.durations ]]; then mv "$record.durations" "$GT_BUILD/times" || return $?; fi
         if [[ -s $scratch/approvals.log ]]; then
-            printf 'suite %s backend %s\n' "$source_file" "$backend" >>"$cache/history/$source_file.approved"
-            cat "$scratch/approvals.log" >>"$cache/history/$source_file.approved"
+            mkdir -p "$(dirname "$cache/history/$source_file.approved")" || return $?
+            (
+                flock 9 || exit $?
+                cat "$scratch/approvals.log" >>"$cache/history/$source_file.approved" || exit $?
+            ) 9>"$cache/history/$source_file.approved.lock" || return $?
         fi
+        base_history=$history
+        if [[ ! -f $base_history ]]; then : >"$scratch/history.base"; base_history="$scratch/history.base"; fi
         (
             flock 9 || exit $?
-            touch "$history" || exit $?
-            awk 'NR==FNR && $1=="complete" {next} NR==FNR {done[$2]=1; if ($1=="fail")print $2; next} NF && !($1 in done){print $1}' "$record" "$history" >"$scratch/next" || exit $?
+            touch "$history_out" || exit $?
+            awk 'NR==FNR && $1=="complete" {next} NR==FNR {done[$2]=1; if ($1=="fail")print $2; next} NF && !($1 in done){print $1}' "$record" "$base_history" >"$scratch/next" || exit $?
             { echo; sort -u "$scratch/next"; } >"$scratch/history" || exit $?
-            mv "$scratch/history" "$history" || exit $?
-        ) 9>"$history.lock" || return $?
+            mv "$scratch/history" "$history_out" || exit $?
+        ) 9>"$history_out.lock" || return $?
     fi
     run_completed=1
     return "$rc"
@@ -459,9 +586,11 @@ run() {
 case $action in
   list) if [[ $flags == *--rows* ]]; then run parallel; else run serial; fi;;
   verify)
-    rc=0
+    debug_rc=0; native_rc=0
     final_json=$json; final_junit=$junit; verify_dir="$scratch/verify"
+    history_real="$cache/history/$source_file.failed"
     mkdir -p "$verify_dir" || exit $?
+    if [[ -f $history_real ]]; then cp "$history_real" "$verify_dir/base.history"; fi
     publish_verify() {
         if [[ -n $final_json ]]; then
             : >"$final_json"
@@ -481,16 +610,38 @@ case $action in
     }
     if [[ -n $final_json ]]; then json="$verify_dir/debug.jsonl"; fi
     if [[ -n $final_junit ]]; then junit="$verify_dir/debug.xml"; fi
-    run serial || rc=$?
-    if (( rc == 124 || rc == 137 || ( rc != 0 && !run_completed ) )); then
+    export GT_HISTORY_OUT="$verify_dir/debug.history"
+    run serial || debug_rc=$?
+    if (( debug_rc == 124 || debug_rc == 137 || ( debug_rc != 0 && !run_completed ) )); then
         publish_verify || true
-        exit "$rc"
+        if [[ -f $verify_dir/debug.history ]]; then merge_histories "$history_real" "$verify_dir/debug.history" || true
+        elif [[ -f $verify_dir/base.history ]]; then merge_histories "$history_real" "$verify_dir/base.history" || true
+        fi
+        exit "$debug_rc"
     fi
     if [[ -n $final_json ]]; then json="$verify_dir/native.jsonl"; fi
     if [[ -n $final_junit ]]; then junit="$verify_dir/native.xml"; fi
-    run parallel || rc=$?
+    export GT_HISTORY_OUT="$verify_dir/native.history"
+    run parallel || native_rc=$?
     publish_verify || exit $?
-    exit "$rc";;
+    hist_sources=()
+    for backend in debug native; do
+        if [[ -f $verify_dir/$backend.history ]]; then hist_sources+=("$verify_dir/$backend.history")
+        elif [[ -f $verify_dir/base.history ]]; then hist_sources+=("$verify_dir/base.history")
+        fi
+    done
+    merge_histories "$history_real" "${hist_sources[@]}" || true
+    status=0
+    for r in "$debug_rc" "$native_rc"; do
+        if (( r == 0 )); then :
+        elif (( r == 3 )); then status=3
+        elif (( r == 124 || r == 137 )); then (( status == 3 )) || status=$r
+        elif (( r == 1 )); then (( status == 0 || status == 2 || status == 4 )) && status=1
+        elif (( status == 0 )); then status=$r
+        fi
+    done
+    if (( status == 4 && ( debug_rc == 0 || native_rc == 0 ) )); then status=0; fi
+    exit "$status";;
   check)
     rc=0
     run serial || rc=$?

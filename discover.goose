@@ -45,6 +45,11 @@ fn main() {
             if !read_file(path, contents) { abort(path); }
             var start = 0;
             for c, i in path { if c == '/' { start = i + 1; } }
+            let module = path[start..path.len - 6];
+            if module == "std" || module == "os" || module == "json" || module == "goose_test_runner" {
+                abort(str("suite module name conflicts with framework package: ", module));
+            }
+            var found: (const u8[:])[>..] = [];
             var depth = 0; var cursor = 0;
             while cursor < contents.len {
                 let word = token(contents, cursor);
@@ -52,7 +57,11 @@ fn main() {
                 else if word == "}" { depth--; }
                 else if depth == 0 && word == "fn" {
                     let f = token(contents, cursor);
-                    if starts_with(f, "test_") { print(path, " ", path[start..path.len - 6], "::", f); }
+                    if starts_with(f, "test_") {
+                        for previous in found { if previous == f { abort(str("duplicate test: ", f)); } }
+                        found.push(f);
+                        print(path, " ", module, "::", f);
+                    }
                 }
             }
         }
