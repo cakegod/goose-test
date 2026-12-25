@@ -27,7 +27,18 @@ grep -Fq '"replay":["goose-test","agent::test_upper[0]","--profile","default","-
 printf 'import testing;\nfn test_empty() {}\n' >tests/old.goose
 if "$runner" --list >log 2>&1; then exit 1; fi
 grep -Fq 'expected fn test_empty(t: Test&)' log
+# Selecting one module should not scan a different, invalid suite.
+"$runner" agent::test_values --debug >log
+grep -q 'scope=filtered' log
 rm tests/old.goose
+# Automatic replay must not cross-product two backends and two unrelated failures.
+printf 'agent::test_values[1] debug\nagent::test_upper[0] native\n' >.cache/goose/history/tests/agent.goose.failed
+printf 'binary.app=upper\n' >goose-test.conf
+"$runner" --failed --json - >events 2>log
+test "$(grep -c '"status":"pass"' events)" = 2
+grep -Fq '"name":"agent::test_values[1]","backend":"debug"' events
+grep -Fq '"name":"agent::test_upper[0]","backend":"native"' events
+test ! -s .cache/goose/history/tests/agent.goose.failed
 if command -v jq >/dev/null; then
     line=$(grep -n 't.bytes_equal(' tests/agent.goose | cut -d: -f1)
     probe=("$runner" regress tests/agent.goose --filter agent::test_upper --check "bytes_equal:$line" --binary app ./upper)

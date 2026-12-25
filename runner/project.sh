@@ -9,7 +9,9 @@ project_options() {
         case $arg in
             --list) listing=1;;
             --failed) retry_previous=1; opts+=(--failed);;
-            --debug|--native|--both) override[backend]=${arg#--};;
+            --debug|--native|--both)
+                [[ -z ${override[backend]:-} || ${override[backend]} == "${arg#--}" ]] || invalid 'choose one backend'
+                override[backend]=${arg#--};;
             --strict|--permissive)
                 local policy=true
                 [[ $arg == --strict ]] || policy=false
@@ -78,19 +80,25 @@ project_options() {
     esac
     opts+=(--jobs "$worker_jobs")
     (( ${#paths[@]} )) || paths=(tests)
+    local pattern=${selector%%\[*}
     for dir in "${paths[@]}"; do
         [[ -d $dir && $dir =~ ^[a-zA-Z0-9_/-]+$ ]] || invalid "invalid tests directory: $dir"
         for file in "$dir"/*.goose; do
             [[ -f $file ]] || continue
             [[ $file =~ ^([a-zA-Z0-9_-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.goose$ ]] || invalid "invalid suite path: $file"
+            # Exact IDs identify a module by filename. Avoid reading unrelated suites.
+            if [[ $pattern == *::* && ${file##*/} != "${pattern%%::*}.goose" ]]; then continue; fi
             candidates+=("$file")
         done
     done
-    (( ${#candidates[@]} )) || invalid 'no Goose suites found'
+    if (( ${#candidates[@]} == 0 )); then
+        [[ -z $selector ]] || invalid 'no matching tests'
+        invalid 'no Goose suites found'
+    fi
     scanner_path
     local -A owners=()
     local last_file= id owner
-    local keys pattern=${selector%%\[*} history
+    local keys history
     keys=$("$scanner" --index "${candidates[@]}") || exit 3
     while read -r file item; do
         [[ -n $file ]] || continue
@@ -110,8 +118,8 @@ project_options() {
                 fi
             fi
             [[ ${owners[$item]+set} ]] || continue
-            if [[ ${owners[$item]} == *debug* ]]; then need_debug=1; fi
-            if [[ ${owners[$item]} == *native* ]]; then need_native=1; fi
+            if [[ ${owners[$item]} == *debug* ]]; then need_debug=1; scheduled[$file.debug]=1; fi
+            if [[ ${owners[$item]} == *native* ]]; then need_native=1; scheduled[$file.native]=1; fi
         fi
         [[ ${modules[$name]:-$file} == "$file" ]] || invalid "ambiguous module: $name"
         if [[ ! ${modules[$name]+yes} ]]; then files+=("$file"); modules[$name]=$file; fi
@@ -131,7 +139,7 @@ project_options() {
     [[ $format == text ]] || invalid '--format requires --list'
     if (( retry_previous )) && [[ ! ${override[backend]+set} ]]; then
         (( need_debug || need_native )) || invalid "unrecognized failure history, run a full suite first"
-        backends=()
+        auto_replay=1; backends=()
         if (( need_debug )); then backends+=(debug); fi
         if (( need_native )); then backends+=(native); fi
     fi
@@ -142,7 +150,7 @@ project_options() {
 # Build once per suite. Each scheduled function gets its own scratch directory,
 # deadline and completion marker through the normal single-suite launcher.
 process_tasks() {
-    scope=filtered
+    if [[ -n $selector ]]; then scope=filtered; fi
     local file i suffix=
     [[ ${backends[*]} == native ]] || invalid 'process isolation requires native execution'
     if [[ $selector == *'['* ]]; then suffix="[${selector#*\[}"; fi

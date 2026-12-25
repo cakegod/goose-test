@@ -129,7 +129,8 @@ if [[ $action == verify-many || $action == project ]]; then
     files=(); opts=(); suite_jobs=1; agg_json=; agg_junit=; seed_value=1
     backends=(debug native); retries=0; retry_previous=0; isolation=thread
     filter_value=; fail_fast=0; scope=all
-    declare -A groups=() artifacts=()
+    declare -A groups=() artifacts=() scheduled=()
+    auto_replay=0
     targets=(); suite_count=
     if [[ $action == project ]]; then
         source "$here/runner/project.sh"
@@ -218,6 +219,10 @@ if [[ $action == verify-many || $action == project ]]; then
         cp "$cache/history/$f.failed" "$GT_REPLAY_INPUT"
       fi
       for backend in "${backends[@]}"; do
+        if (( auto_replay )); then
+          [[ ${scheduled[$f.$backend]:-} ]] || continue
+          export GT_REPLAY_OWNER=$backend
+        fi
         for ((attempt=0; attempt<=10#$retries; attempt++)); do
           reports=(--json "$tmp/$index.$backend.jsonl")
           if [[ -n $agg_junit ]]; then reports+=(--junit "$tmp/$index.$backend.xml"); fi
@@ -256,6 +261,7 @@ if [[ $action == verify-many || $action == project ]]; then
       f=${files[$li]}
       for backend in "${backends[@]}"; do
         suffix=$backend
+        if (( auto_replay )) && [[ -z ${scheduled[$f.$backend]:-} ]]; then continue; fi
         rc=$(<"$tmp/$index.$backend.rc")
         while IFS= read -r line || [[ -n $line ]]; do
           case $line in
@@ -416,10 +422,23 @@ selection=${GT_REPLAY_INPUT:-$history}
 if [[ -n ${GT_NO_HISTORY:-} ]]; then selection=/dev/null; fi
 if (( failed )) && [[ ! -s $selection ]]; then echo "No recorded failures for $source_file" >&2; exit 2; fi
 if [[ -s $selection ]]; then
-    # Freeze the selection for verify even when debug resolves the last failure.
-    { echo; awk 'NF {print $1}' "$selection" | sort -u; } >"$scratch/previous"
-    if (( failed )) && [[ $action == run && -z $backend_option ]] && grep -q ' debug$' "$selection"; then
-        if grep -q ' native$' "$selection"; then action=verify; else mode=serial; fi
+    # Freeze both selections before debug can change the history.
+    if (( failed )) && [[ $action == run && ( -z $backend_option || -n ${GT_REPLAY_OWNER:-} ) ]]; then
+        awk -v pattern="${filter%%\[*}" -v root="$scratch" '
+            $2=="native" || $2=="debug" {
+                key=$1; sub(/\[.*/, "", key)
+                if (index(pattern,"::") ? key==pattern : index(key,pattern)) print $1 > (root "/ids." $2)
+            }' "$selection"
+        for owner in debug native; do
+            if [[ -s $scratch/ids.$owner ]]; then
+                { echo; sort -u "$scratch/ids.$owner"; } >"$scratch/previous.$owner"
+            fi
+        done
+        if [[ -z $backend_option && -s $scratch/previous.debug ]]; then
+            if [[ -s $scratch/previous.native ]]; then action=verify; else mode=serial; fi
+        fi
+    else
+        { echo; awk 'NF {print $1}' "$selection" | sort -u; } >"$scratch/previous"
     fi
 fi
 if [[ $flags == *--fail-fast* ]]; then jobs=1; fi
@@ -497,7 +516,12 @@ run() {
     export GOOSE_TEST_TMP="$PWD/$scratch/$backend"
     mkdir "$GOOSE_TEST_TMP" || return $?
     local record=$scratch/$backend.record
-    local args=("$action" "$filter" "$seed" "$selected" "$jobs" "$json" "$junit" "$record" "$failed" "$scratch/previous" "$run_flags" "${suite_args[@]}")
+    local previous="$scratch/previous"
+    if (( failed )) && [[ ! -s $previous ]]; then
+        previous="$previous.$GT_LABEL"
+        if [[ ! -s $previous ]]; then echo "No matching recorded failures for $source_file" >&2; return 2; fi
+    fi
+    local args=("$action" "$filter" "$seed" "$selected" "$jobs" "$json" "$junit" "$record" "$failed" "$previous" "$run_flags" "${suite_args[@]}")
     local cmd rc=0
     if [[ -n ${GT_NATIVE_ARTIFACT:-} ]]; then
         [[ $action == run && $backend == parallel && $jobs == 1 ]] || return 2
