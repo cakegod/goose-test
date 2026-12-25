@@ -116,7 +116,7 @@ case $action in
     help|--help|-h) usage; exit 0;;
     --version) echo 'goose-test API 2 (Goose v2026.6)'; exit 0;;
     regress) source "$here/runner/regress.sh"; exit 0;;
-    --api) cat "$here/examples/agent.goose"; exit 0;;
+    --api) cat "$here/examples/agent.goose"; sed 's|^|// |' "$here/runner/api.inc"; exit 0;;
     run|build|list|check|verify|verify-many)
         if [[ ${1:-} == --help || ${1:-} == -h ]]; then
             usage "$action"

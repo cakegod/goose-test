@@ -4,5 +4,5 @@ import os;
 fn test_backend_split(t: Test&) {
     var label: u8[>..] = [];
     if env("GT_LABEL", label) && label == "debug" { t.fail("debug only"); }
-    t.truth(true);
+    t.is_true(true);
 }

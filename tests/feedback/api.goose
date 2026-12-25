@@ -4,10 +4,10 @@ import dictionary;
 fn fixtures<T>(t: T&) {
     let root = t.sandbox();
     let path = t.write_fixture(root, "value", "data");
-    t.dir_exists(root);
-    t.file_exists(path);
+    t.is_dir(root);
+    t.is_file(path);
     let out, err = t.expect(["/bin/true"]);
-    t.empty(out);
+    t.is_empty(out);
     let value, _ = t.expect(["/bin/echo", "ok"], ProcessOptions {}, 0, "echo");
     t.equal(value, "ok\n");
 }
@@ -21,8 +21,9 @@ fn test_optional(t: Test&) {
     t.equal(value, 0);
 }
 fn test_collections(t: Test&) {
+    t.is_true(true);
     t.is_false(false);
-    t.sorted([1, 2, 2]);
-    t.unique([1, 2, 3]);
-    t.same_multiset([1, 2, 1], [1, 1, 2]);
+    t.is_sorted([1, 2, 2]);
+    t.is_unique([1, 2, 3]);
+    t.multiset_equal([1, 2, 1], [1, 1, 2]);
 }

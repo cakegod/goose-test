@@ -23,7 +23,7 @@ Do not treat language benchmark claims as framework measurements.
 1. **Discovery and assertions.** A Goose tool discovers explicitly named functions,
    rejects unsupported declarations, emits ordinary calls in stable order into a
    generated harness, then lets the compiler check signatures. Partition by suite
-   to avoid giant C units. Support equality, truth, containment, absence and explicit
+   to avoid giant C units. Support equality, booleans, containment, absence and explicit
    failures. Non-local returns through a statically visible execution boundary
    restore stacks and run `defer`; test nested failures and teardown. No formatting
    on pass. Validate comments, strings, duplicate names, empty selections and
@@ -68,8 +68,8 @@ Do not treat language benchmark claims as framework measurements.
 6. **Snapshots.** Text and byte file comparisons with first difference and
    explicit review/approval are implemented (`--approve`, diff review, approval
    history). Verification compares both sets of proposals before writing any file. Plain files stay diffable and are
-   never derived from the code tested. Directory checks use `expect_entries`,
-   `entry_names` and `same_file` on explicit paths; binary packs are not part of
+   never derived from the code tested. Directory checks use `entries_equal`,
+   `entry_names` and `file_id_equal` on explicit paths; binary packs are not part of
    the snapshot format. Never derive expectations from the code tested.
 7. **Benchmarks.** Optimized serial native samples only. Separate setup, warmup and
    measurement; consume outputs and inspect generated C to avoid dead-code removal.
@@ -137,7 +137,7 @@ functions with one outcome each. Start with `import testing;` and `import proces
 
 | Test | Contract | Check |
 | --- | --- | --- |
-| `test_items` | `items` emits two a bytes and one b byte in any order, with no newline. | `same_multiset` |
+| `test_items` | `items` emits two a bytes and one b byte in any order, with no newline. | `multiset_equal` |
 | `test_invalid` | `--invalid` exits 1 with empty stdout and `invalid option` on stderr. | `reject` |
 | `test_json` | `json` emits an object with a `prefix` string of 512 a characters and `items` containing a single object with numeric `id` 19. | `json_equal` |
 | `test_preserve` | `update PATH` exits 1 with `invalid request` on stderr and leaves the input file unchanged. | `preserve` with `reject` |

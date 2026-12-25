@@ -9,5 +9,5 @@ fn test_symlink(t: Test&) {
     t.write_fixture(root, "parent/escape", "not allowed");
 }
 fn test_extra(t: Test&) {
-    t.in_sandbox() { dir => dir.fixture("extra", "data"); t.expect_entries(dir.root, []); };
+    t.in_sandbox() { dir => dir.fixture("extra", "data"); t.entries_equal(dir.root, []); };
 }

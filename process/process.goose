@@ -3,10 +3,10 @@ import os;
 import testing from "../testing";
 extern fn gt_spawn(argv: const u8[:], directory: const u8[:], input: const u8[:], environment: const u8[:], output: u8[:], errors: u8[:], sizes: i64[:], timeout: i64, clear_env: i32) -> i32;
 
-fn packed_strings(t, strings: const (const u8[:])[:], label: u8[:], file: u8[:], line: i64) -> u8[>..] {
+fn gt_packed_strings(t, strings: const (const u8[:])[:], label: u8[:], file: u8[:], line: i64) -> u8[>..] {
     var result: u8[>..] = [];
     for value in strings {
-        if find(value, "\0") >= 0 { t.fail_raw(str("NUL in ", label), file, line); }
+        if find(value, "\0") >= 0 { t.gt_fail_raw(str("NUL in ", label), file, line); }
         result.append(value); result.push(0);
     }
     return result;
@@ -64,7 +64,7 @@ fn cwd_display(cwd: u8[:]) -> u8[>..] {
     if env("PWD", pwd) && pwd.len > 0 { return str(pwd, " (inherited)"); }
     return str("(inherited)");
 }
-fn failure_context(t, argv: const (const u8[:])[:], opts: ProcessOptions, out: u8[:], err: u8[:]) -> u8[>..] {
+fn gt_failure_context(t, argv: const (const u8[:])[:], opts: ProcessOptions, out: u8[:], err: u8[:]) -> u8[>..] {
     var text: u8[>..] = [];
     let root = gt_root(t);
     format(text, "\n  argv: ", argv_display(argv), "\n  cwd: ", cwd_display(if root.len > 0 { root } else { opts.cwd }), "\n  env: ", env_display(opts.environment, opts.clear_environment));
@@ -77,14 +77,14 @@ fn failure_context(t, argv: const (const u8[:])[:], opts: ProcessOptions, out: u
     }
     return text;
 }
-fn invoke_process(t, argv: const (const u8[:])[:], input: u8[:], cwd: u8[:], timeout_ms: i64, limit: i64, environment: const (const u8[:])[:], clear: bool, file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
-    if argv.len == 0 || argv[0].len == 0 || timeout_ms < 1 || timeout_ms > 86400000 || limit < 1 || find(cwd, "\0") >= 0 { t.fail_raw("invalid command arguments", file, line); }
+fn gt_invoke_process(t, argv: const (const u8[:])[:], input: u8[:], cwd: u8[:], timeout_ms: i64, limit: i64, environment: const (const u8[:])[:], clear: bool, file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
+    if argv.len == 0 || argv[0].len == 0 || timeout_ms < 1 || timeout_ms > 86400000 || limit < 1 || find(cwd, "\0") >= 0 { t.gt_fail_raw("invalid command arguments", file, line); }
     var out: u8[>..] = []; var err: u8[>..] = [];
     out.resize(limit, 0); err.resize(limit, 0);
     var sizes = [0, 0];
-    let status = gt_spawn(packed_strings(t, argv, "argument", file, line), str(cwd, "\0"), input, packed_strings(t, environment, "environment", file, line), out, err, sizes, timeout_ms, if clear { 1 } else { 0 });
+    let status = gt_spawn(gt_packed_strings(t, argv, "argument", file, line), str(cwd, "\0"), input, gt_packed_strings(t, environment, "environment", file, line), out, err, sizes, timeout_ms, if clear { 1 } else { 0 });
     if status == -4 { exit(124); }
-    if status == -1 { t.fail_raw(str("cannot start or capture ", argv[0], "\n  argv: ", argv_display(argv), "\n  cwd: ", cwd_display(cwd), "\n  env: ", env_display(environment, clear), "\n  stdout (0 bytes): \n  stderr (0 bytes): "), file, line); }
+    if status == -1 { t.gt_fail_raw(str("cannot start or capture ", argv[0], "\n  argv: ", argv_display(argv), "\n  cwd: ", cwd_display(cwd), "\n  env: ", env_display(environment, clear), "\n  stdout (0 bytes): \n  stderr (0 bytes): "), file, line); }
     return status as i64, str(out[..sizes[0]]), str(err[..sizes[1]]);
 }
 // Named arguments for integration tests. Environment entries overlay the
@@ -100,34 +100,34 @@ struct ProcessOptions {
 fn run(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, file: u8[:] = src_file(), line: i64 = src_line()) -> i64, u8[>..], u8[>..] {
     let t .= gt_test(owner);
     let root = gt_root(owner);
-    if root.len > 0 && opts.cwd.len > 0 { t.fail_raw("sandbox already sets cwd", file, line); }
+    if root.len > 0 && opts.cwd.len > 0 { t.gt_fail_raw("sandbox already sets cwd", file, line); }
     let cwd = if root.len == 0 { opts.cwd } else { root };
-    return t.invoke_process(argv, opts.input, cwd, opts.timeout_ms, opts.limit, opts.environment, opts.clear_environment, file, line);
+    return t.gt_invoke_process(argv, opts.input, cwd, opts.timeout_ms, opts.limit, opts.environment, opts.clear_environment, file, line);
 }
-fn checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64, reason: u8[:], file: u8[:], line: i64, check: u8[:] = "setup") -> u8[>..], u8[>..] {
+fn gt_checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64, reason: u8[:], file: u8[:], line: i64, check: u8[:] = "setup") -> u8[>..], u8[>..] {
     let t .= gt_test(owner);
-    if expected < 0 || expected > 255 { t.fail_raw("expected exit code in 0..255", file, line); }
+    if expected < 0 || expected > 255 { t.gt_fail_raw("expected exit code in 0..255", file, line); }
     let status, out, err = owner.run(argv, opts, file, line);
     if status >= 0 && status == expected { return out, err; }
-    let context = failure_context(owner, argv, opts, out, err);
+    let context = gt_failure_context(owner, argv, opts, out, err);
     let suffix = if reason.len > 0 { str(" [", reason, "]") } else { str("") };
-    if status < -128 { t.fail_raw(str("terminated by signal ", -128 - status, suffix, context), file, line); }
-    if status == -2 { t.fail_raw(str("timed out after ", opts.timeout_ms, " ms", suffix, context), file, line); }
-    if status == -3 { t.fail_raw(str("output exceeded ", opts.limit, " bytes per stream", suffix, context), file, line); }
-    if status != expected { t.fail_raw(str("expected exit ", expected, ", got ", status, suffix, context), file, line, check, str(status), str(expected)); }
+    if status < -128 { t.gt_fail_raw(str("terminated by signal ", -128 - status, suffix, context), file, line); }
+    if status == -2 { t.gt_fail_raw(str("timed out after ", opts.timeout_ms, " ms", suffix, context), file, line); }
+    if status == -3 { t.gt_fail_raw(str("output exceeded ", opts.limit, " bytes per stream", suffix, context), file, line); }
+    if status != expected { t.gt_fail_raw(str("expected exit ", expected, ", got ", status, suffix, context), file, line, check, str(status), str(expected)); }
     return out, err;
 }
 fn expect(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 0, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..], u8[>..] {
-    record(gt_test(owner));
-    return owner.checked_process(argv, opts, expected, reason, file, line, "expect");
+    gt_record(gt_test(owner));
+    return owner.gt_checked_process(argv, opts, expected, reason, file, line, "expect");
 }
 fn reject(owner, argv: const (const u8[:])[:], hint: u8[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 1, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
     let t .= gt_test(owner);
-    record(t);
-    if expected < 1 || expected > 255 || hint.len == 0 { t.fail_raw("expected nonzero status and diagnostic", file, line); }
-    let out, err = owner.checked_process(argv, opts, expected, reason, file, line, "reject");
-    if out.len > 0 { t.fail_raw(str("expected empty value, got ", show(out[..]), note(reason)), file, line, "reject", show(out[..]), "empty"); }
-    if find(err, hint) < 0 { t.fail_raw(str("expected to contain ", show(hint), " in ", show(err[..]), note(reason)), file, line, "reject", show(err[..]), show(hint)); }
+    gt_record(t);
+    if expected < 1 || expected > 255 || hint.len == 0 { t.gt_fail_raw("expected nonzero status and diagnostic", file, line); }
+    let out, err = owner.gt_checked_process(argv, opts, expected, reason, file, line, "reject");
+    if out.len > 0 { t.gt_fail_raw(str("expected empty value, got ", show(out[..]), note(reason)), file, line, "reject", show(out[..]), "empty"); }
+    if find(err, hint) < 0 { t.gt_fail_raw(str("expected to contain ", show(hint), " in ", show(err[..]), note(reason)), file, line, "reject", show(err[..]), show(hint)); }
 }
 // Scope a directory to one block without holding an owning reference in Test.
 fn in_sandbox<Body>(t, file: u8[:] = src_file(), line: i64 = src_line()) {
@@ -147,23 +147,20 @@ fn preserve<Body>(t, path: u8[:], file: u8[:] = src_file(), line: i64 = src_line
     let message = execute(t, false) { Body(); };
     t.callbacks--;
     if message.len > 0 { return message from execute; }
-    t.file_equal(path, before, "", file, line);
+    gt_file_bytes(t, path, before, "", file, line, "preserve");
     if t.row_done { return "" from execute; }
 }
-fn link_file(dir, source: u8[:], dest: u8[:], symbolic: bool, file: u8[:] = src_file(), line: i64 = src_line()) {
-    let paths: (const u8[:])[2] = [source, dest]; for path in paths {
-        if path.len == 0 || path == "." || path == ".." || find(path, "/") >= 0 { dir.test.fail_raw("links require sibling names", file, line); }
+fn gt_link(owner, source: u8[:], dest: u8[:], symbolic: bool, file: u8[:], line: i64) -> u8[>..] {
+    let root = gt_root(owner);
+    if root.len > 0 {
+        let paths: (const u8[:])[2] = [source, dest];
+        for path in paths {
+            if path.len == 0 || path == "." || path == ".." || find(path, "/") >= 0 { gt_test(owner).gt_fail_raw("links require sibling names", file, line); }
+        }
     }
-    let _, _ = dir.test.checked_process(["/bin/ln", if symbolic { "-sT" } else { "-T" }, "--", source, dest], ProcessOptions { cwd: dir.root }, 0, "", file, line);
-}
-fn hardlink(dir, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) { dir.link_file(source, dest, false, file, line); }
-fn symlink(dir, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) { dir.link_file(source, dest, true, file, line); }
-// Path-based link helpers accept arbitrary source and destination paths.
-fn symlink_path(t, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
-    let _, _ = t.checked_process(["/bin/ln", "-sT", "--", source, dest], ProcessOptions {}, 0, "", file, line);
+    let _, _ = owner.gt_checked_process(["/bin/ln", if symbolic { "-sT" } else { "-T" }, "--", source, dest], ProcessOptions {}, 0, "", file, line);
+    if root.len > 0 { return str(root, "/", dest); }
     return str(dest);
 }
-fn hardlink_path(t, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] {
-    let _, _ = t.checked_process(["/bin/ln", "-T", "--", source, dest], ProcessOptions {}, 0, "", file, line);
-    return str(dest);
-}
+fn hardlink(owner, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] { return gt_link(owner, source, dest, false, file, line); }
+fn symlink(owner, source: u8[:], dest: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..] { return gt_link(owner, source, dest, true, file, line); }

@@ -20,7 +20,7 @@ fn test_run_replace(t: Test&) {
 }
 fn test_empty_replace(t: Test&) {
     let out, _ = t.expect(["/usr/bin/printenv", "GT_BASE"], ProcessOptions { clear_environment: true }, 1);
-    t.empty(out);
+    t.is_empty(out);
     let code, value, _ = t.run(["/usr/bin/printenv", "GT_BASE"]);
     t.equal(code, 0);
     t.equal(value, "kept\n");

@@ -45,9 +45,10 @@ Use a Goose identifier as the file name. Top-level `test_*` functions run
 automatically; no `main` is needed.
 
 - `t.equal(actual, expected, "reason")` and the other assertions are listed in
-  [API.md](API.md).
+  [API.md](API.md). Use `t.is_true(ok)` and `t.is_false(ok)` for booleans.
+  Specialized equality checks end in `_equal`, for example `t.json_equal(out, expected)`.
 - Assertions need `Test&`. A helper that checks values must take a generic test
-  type: `fn helper<T>(t: T&) { t.truth(true); }`.
+  type: `fn helper<T>(t: T&) { t.is_true(true); }`.
 - `t.each`, `t.cases` and `t.named` make rows. Filter one row with
   `--filter 'suite::function[id]'` for an encoded ID or `--filter 'suite::function[=display label]'` for a display label. `goose-test list SUITE --rows` prints
   row IDs.

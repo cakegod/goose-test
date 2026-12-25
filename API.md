@@ -3,24 +3,39 @@
 Run `goose-test --api` for a compilable reference. See [runner options](README.md) or `goose-test COMMAND --help`. The
 [API suite](tests/feedback/api.goose) is a runnable example.
 
+## Naming
+
+- `is_*` checks a property of the first argument. Opposites use paired names
+  such as `is_true` and `is_false`, or `is_empty` and `is_not_empty`.
+- `equal` and `not_equal` compare values. A specialized equality check ends
+  in `_equal`. For instance, `items_equal` preserves order and `multiset_equal`
+  preserves multiplicities.
+- Relations read in argument order, as in `less_than(actual, bound)` or
+  `contains_item(items, item)`. Assertion failures use the method name in
+  the JSONL `check` field.
+- `each_named(prefix, values)` and `cases_named(prefix, count)` add a prefix
+  to each index. Use `named_id(id, label)` for an explicit stable ID.
+- `env_or_skip(name, hint)` and `env_lines_or_skip(name, hint)` require a
+  nonempty variable. Allow skips explicitly when the input is optional.
+
 ## Check a value
 
 Pass actual first and expected second. Optional arguments follow in the order reason, file, line. Prefer
 `t.equal(count, 105, "item classes")` over a manual failure guard followed by
-another assertion. `t.fail` only records a check if reached; use `t.truth(ok)`
+another assertion. `t.fail` only records a check if reached; use `t.is_true(ok)`
 for a positive check even if zero assertions are otherwise allowed.
 
 | Task | Methods on `t` |
 | --- | --- |
-| Boolean | `truth`, `is_false` |
-| Values | `equal`, `not_equal`, `approx`, `less`, `greater`, `in_range` |
+| Boolean | `is_true`, `is_false` |
+| Values | `equal`, `not_equal`, `approx_equal`, `less_than`, `greater_than`, `is_in_range` |
 | JSON | `json_equal` ignores object order, preserves array order and compares number spellings exactly. Duplicate keys fail. |
 | Bytes / text | `contains`, `excludes`, `starts_with`, `ends_with`, `bytes_equal` |
 | Optional reference | `is_some`, `is_none`, `require_some` |
-| Sequence | `empty`, `nonempty`, `contains_item`, `excludes_item`, `sorted` (nondecreasing), `unique` |
-| Equality | `same_items` (ordered), `same_set` (ignores counts), `same_multiset` (unordered, preserves counts) |
+| Sequence | `is_empty`, `is_not_empty`, `contains_item`, `excludes_item`, `is_sorted` (nondecreasing), `is_unique` |
+| Equality | `items_equal` (ordered), `set_equal` (ignores counts), `multiset_equal` (unordered, preserves counts) |
 
-`unique` and `same_multiset` use pairwise equality for small expected tables;
+`is_unique` and `multiset_equal` use pairwise equality for small expected tables;
 they take quadratic time and don't require a hash function. `require_some`
 returns a borrowed reference, not a copy. Use `let field .= t.require_some(json::member(row, "fields"));`
 for self-referential nodes. A present JSON null is still a present reference.
@@ -44,7 +59,7 @@ fn test_upper(t: Test&) {
         let input = t.fixture("input", row[0]);
         let out, err = t.expect([t.binary("app"), input]);
         t.bytes_equal(out, row[1]);
-        t.empty(err);
+        t.is_empty(err);
     };
 }
 ```
@@ -78,8 +93,14 @@ through nested contexts. `t.preserve(path) { ... };` still compares the file whe
 
 ## Files and processes
 
+Use `file_bytes_equal(path, expected)` to compare file contents,
+`file_id_equal(left, right)` to check device and inode, and
+`entries_equal(path, names)` to compare directory entries without ordering.
+`hardlink(source, dest)` and `symlink(source, dest)` return the destination path.
+On a sandbox both arguments are sibling names relative to its root.
+
 Prefer `sandbox`, `fixture`, `make_fixture_dir`, `read_fixture`, `entry_names`,
-`file_exists`, `dir_exists`, `exists`, `absent` and `file_equal`. `entry_names` returns NUL-separated names and
+`is_file`, `is_dir`, `is_present`, `is_absent` and `file_bytes_equal`. `entry_names` returns NUL-separated names and
 preserves names containing newlines.
 
 With `import process`, use:
@@ -106,4 +127,4 @@ replaces the environment, even with no entries. Diagnostics show variable names,
 not their values; argv and captured output can still contain sensitive text.
 Use `--keep-failed` to retain failed scratch directories.
 
-`bytes_equal`, `file_equal` and snapshot mismatches show a zero-based byte offset, one-based line and byte column (LF boundaries), and bounded hex previews.
+`bytes_equal`, `file_bytes_equal` and snapshot mismatches show a zero-based byte offset, one-based line and byte column (LF boundaries), and bounded hex previews.

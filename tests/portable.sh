@@ -13,12 +13,12 @@ import testing;
 import process;
 fn test_numbers(t: Test&) {
     t.each([1, 2, 3]) { n => t.equal(n + n, n * 2); };
-    t.each(["zero", "one"]) { text => t.nonempty(text); };
+    t.each(["zero", "one"]) { text => t.is_not_empty(text); };
 }
 fn test_files(t: Test&) {
     let path = t.fixture("a/b.txt", "data");
-    t.file_equal(path, "data");
-    t.dir_exists(t.temp_dir("out/nested"));
+    t.file_bytes_equal(path, "data");
+    t.is_dir(t.temp_dir("out/nested"));
     t.equal(t.read_fixture("fixtures/input"), "original");
 }
 fn test_cli(t: Test&) {
@@ -104,7 +104,7 @@ import testing;
 fn test_exit(t: Test&) { exit(0); }
 fn test_assert(t: Test&) { assert(false); }
 fn test_spin(t: Test&) { while clock_ns() > 0 {} }
-fn test_ok(t: Test&) { t.truth(true); }
+fn test_ok(t: Test&) { t.is_true(true); }
 GOOSE
 rc=0
 "$runner" fault --verbose --isolation process --jobs 2 --timeout 1 --json results --junit report >log || rc=$?
@@ -132,7 +132,7 @@ cd "$project"
 printf '\nplain::test_one native\n' >.cache/goose/history/tests/plain.goose.failed
 "$runner" plain --both --failed >log
 grep -q 'aggregate: 2 passed' log
-printf 'import testing;\nfn test_empty(t: Test&) {}\n' >tests/empty.goose
+printf 'import testing;\nfn test_is_empty(t: Test&) {}\n' >tests/empty.goose
 if "$runner" empty >log; then exit 1; fi
 grep -q 'no assertions' log
 "$runner" --help | grep -q -- '--isolation'

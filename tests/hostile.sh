@@ -19,7 +19,7 @@ for backend in --debug --native; do
     done
     ./goose-test run tests/hostile.goose "$backend" --filter test_healthy
     grep -qx "hostile::test_bytes ${backend#--}" .cache/goose/history/tests/hostile.goose.failed
-    reject run tests/hostile.goose "$backend" --filter test_empty
+    reject run tests/hostile.goose "$backend" --filter test_is_empty
     grep -q 'no assertions' "$out/log"
 done
 for backend in --debug --native; do
@@ -38,7 +38,7 @@ for backend in --debug --native; do
 done
 {
     echo 'import testing from "../../../testing";'
-    for i in $(seq 1 130); do echo "fn test_$i(t: Test&) { t.truth(true); }"; done
+    for i in $(seq 1 130); do echo "fn test_$i(t: Test&) { t.is_true(true); }"; done
 } >"$out/many.goose"
 ./goose-test run "$out/many.goose" --native --fail-fast --quiet | grep -q '130 passed, 0 failed'
 ./goose-test verify examples/helpers.goose --strict --jobs 2
@@ -144,26 +144,26 @@ for backend in --debug --native; do
 done
 cat >"$out/verify_fail.goose" <<'SUITE'
 import testing from "../../../testing";
-fn test_fail(t: Test&) { t.truth(false); }
+fn test_fail(t: Test&) { t.is_true(false); }
 SUITE
 reject verify "$out/verify_fail.goose" --strict --quiet
 [[ $(grep -c 'passed, ' "$out/log") == 2 ]] || { echo "verify did not run both backends" >&2; exit 1; }
 cat >"$out/verify_compile.goose" <<'SUITE'
 import testing from "../../../testing";
-fn test_ok(t: Test&) { t.truth(true); }
+fn test_ok(t: Test&) { t.is_true(true); }
 SUITE
 ./goose-test verify "$out/verify_compile.goose" --quiet
 cat >"$out/verify_compile.goose" <<'SUITE'
 import testing from "../../../testing";
-fn test_ok(t: Test&) { t.truth(true); }
-fn test_ok(t: Test&) { t.truth(true); }
+fn test_ok(t: Test&) { t.is_true(true); }
+fn test_ok(t: Test&) { t.is_true(true); }
 SUITE
 reject verify "$out/verify_compile.goose" --quiet
 [[ $(grep -c 'duplicate test: test_ok' "$out/log") == 1 ]] || { echo "verify repeated setup failure" >&2; exit 1; }
 ! grep -q 'No such file or directory' "$out/log"
 cat >"$out/sparse.goose" <<'SUITE'
 import testing from "../../../testing";
-fn test_sparse(t: Test&) { t.generated(3) { i => if i == 0 { t.truth(true); } }; }
+fn test_sparse(t: Test&) { t.generated(3) { i => if i == 0 { t.is_true(true); } }; }
 SUITE
 for backend in --debug --native; do
     reject run "$out/sparse.goose" "$backend" --strict
@@ -171,7 +171,7 @@ for backend in --debug --native; do
 done
 cat >"$out/json.goose" <<'SUITE'
 import testing from "../../../testing";
-fn test_reserved(t: Test&) { t.truth(true); }
+fn test_reserved(t: Test&) { t.is_true(true); }
 SUITE
 reject check "$out/json.goose"
 grep -q 'suite module name conflicts' "$out/log"

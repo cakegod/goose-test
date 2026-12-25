@@ -21,14 +21,15 @@ fn test_upper(t: Test&) {
         let input = t.fixture("input", row[0]);
         let out, err = t.expect([t.binary("app"), input]);
         t.bytes_equal(out, row[1]);
-        t.empty(err);
+        t.is_empty(err);
     };
 }
 
-// t.truth(ok), t.require_some(ref), t.same_items(a, b), t.same_multiset(a, b)
+// Use is_true(ok) and is_false(ok) for booleans. Typed comparisons end in _equal.
 // t.json_equal(a, b) ignores object order. Arrays are ordered. 1 differs from 1.0.
 // t.reject(argv, "diagnostic") requires exit 1, empty stdout and matching stderr.
 // Implicit fixtures are per row. Use t.write_fixture(root, name, data) to share.
 // Use one generated property per function. Replay with --seed N --case I.
 // Stable row IDs use t.named_id("id", "label") { ... }; and suite::test_name[id].
 // --list discovers functions. list SUITE --rows executes code and can have side effects.
+// Public methods by family

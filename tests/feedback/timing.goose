@@ -6,9 +6,9 @@ fn test_timing(t: Test&) {
         if i == 0 {
             let start = clock_ns();
             while clock_ns() - start < 120000000 {}
-            t.truth(true);
+            t.is_true(true);
         } else {
-            t.truth(false);
+            t.is_true(false);
         }
     };
 }

@@ -4,7 +4,7 @@ import std;
 
 fn test_items(t: Test&) {
     let out, _ = t.expect([t.binary("app"), "items"]);
-    t.same_multiset(out[..], "aab");
+    t.multiset_equal(out[..], "aab");
 }
 fn test_invalid(t: Test&) {
     t.reject([t.binary("app"), "--invalid"], "invalid option");

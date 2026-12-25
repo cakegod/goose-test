@@ -24,9 +24,9 @@ test "$rc" = 1
 test "$(grep -c '"passed":4,"failed":2' events)" = 2
 test "$(grep -c '"check":"bytes_equal"' events)" = 4
 grep -Fq '"replay":["goose-test","agent::test_upper[0]","--profile","default","--debug","--seed","1"]' events
-printf 'import testing;\nfn test_empty() {}\n' >tests/old.goose
+printf 'import testing;\nfn test_is_empty() {}\n' >tests/old.goose
 if "$runner" --list >log 2>&1; then exit 1; fi
-grep -Fq 'expected fn test_empty(t: Test&)' log
+grep -Fq 'expected fn test_is_empty(t: Test&)' log
 # Selecting one module should not scan a different, invalid suite.
 "$runner" agent::test_values --debug >log
 grep -q 'scope=filtered' log
@@ -50,8 +50,8 @@ if command -v jq >/dev/null; then
     done
     cmp before .cache/goose/history/tests/agent.goose.failed
 fi
-printf 'import testing;\nfn test_empty(t: Test&) {}\n' >tests/empty.goose
+printf 'import testing;\nfn test_is_empty(t: Test&) {}\n' >tests/empty.goose
 bin=$("$runner" build tests/empty.goose)
-if "$bin" --exact empty::test_empty >log; then exit 1; fi
+if "$bin" --exact empty::test_is_empty >log; then exit 1; fi
 grep -Fq 'no assertions' log
 )

@@ -83,6 +83,8 @@ fn main() {
     var text: u8[>..] = [];
     if !read_file(a[1], text) { abort(a[1]); }
     let src = text[..];
+    var methods = str(" ", embed_file("runner/api.inc"), " ");
+    for c, at in methods { if c == '\n' { methods[at] = ' '; } }
     var packages: (const u8[:])[>..] = [];
     var paths:    (const u8[:])[>..] = [];
     var local_testing = false; var short_process = false;
@@ -147,7 +149,7 @@ fn main() {
                     else if tok == "." && receiver.len > 0 && previous == receiver && !is_generic {
                         var next = i;
                         let member = token(src, next);
-                        if token(src, next) == "(" && find(" fail fail_raw truth equal not_equal skip contains excludes empty nonempty starts_with ends_with approx json_equal bytes_equal file_equal same_file snapshot pending xfail done_row context contains_item excludes_item same_items same_set less greater in_range expect_entries expect_assertions expect_cases record is_some is_none require_some is_false sorted unique same_multiset file_exists dir_exists exists absent sandbox temp_dir fixture make_fixture_dir fixture_path read_fixture copy_fixture write_fixture binary named named_id each each_named cases cases_prefixed generated property property_pair property_bytes check_shrink check_int_monotone check_int_boundaries check_int_range check_int_pair check_bytes run expect reject in_sandbox preserve symlink_path hardlink_path env_required env_lines raw_args repo_path entry_names ", str(" ", member, " ")) >= 0 {
+                        if token(src, next) == "(" && find(methods, str(" ", member, " ")) >= 0 {
                             boundary.clear(); boundary.append(member);
                         }
                     }

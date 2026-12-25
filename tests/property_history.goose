@@ -10,6 +10,6 @@ fn test_property(t: Test&) {
     let fix_seed2_case2 = find(fixes, "2") >= 0;
     t.generated(n) { i =>
         let bad = (t.seed == 1 && i == 1 && !fix_seed1_case1) || (t.seed == 2 && i == 2 && !fix_seed2_case2);
-        t.truth(!bad);
+        t.is_true(!bad);
     };
 }

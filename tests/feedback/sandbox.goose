@@ -7,7 +7,7 @@ fn test_sandbox_options(t: Test&) {
         let code, out, err = dir.run(["/bin/cat", "file"]);
         t.equal(code, 0);
         t.equal(out, "data");
-        t.empty(err);
+        t.is_empty(err);
         let _, overlay, _ = dir.run(["/bin/sh", "-c", "printf '%s|%s' \"$GT_OVERLAY\" \"$GT_BASE\""],
             ProcessOptions { environment: ["GT_OVERLAY=yes", "GT_BASE=kept"] });
         t.equal(overlay, "yes|kept");
