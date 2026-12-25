@@ -18,6 +18,7 @@ root struct Test {
     label_counts:        dictionary<const u8[:], i64>  = dictionary<const u8[:], i64> {},
     reserved_labels:     u8[>..]                       = [],
     retries:             dictionary<const u8[:], bool> = dictionary<const u8[:], bool> {},
+    unmatched:           bool                          = false,
     retry_rows:          bool                          = false,
     prior:               RetryCase[>..]                = [],
     verified:            RetryCase[>..]                = [],
@@ -31,7 +32,8 @@ root struct Test {
     retry:               const u8[:]                   = "",
     row_filter:          const u8[:]                   = "",
     fail_fast:           bool                          = false,
-    strict:              bool                          = false,
+    strict:              bool                          = true,
+    allow_skipped:       bool                          = false,
     seen:                i64                           = 0,
     failed:              bool                          = false,
     pending_outcome:     bool                          = false,
@@ -76,7 +78,7 @@ fn execute<Body>(t: Test&, finalize: bool = true) -> u8[>..] {
         };
         t.failed = true;
     }
-    if !t.failed && (t.selected >= 0 || t.row_filter.len > 0 || t.retry.len > 0) && t.checks == 0 { return str("no matching case"); }
+    if !t.failed && (t.selected >= 0 || t.row_filter.len > 0 || t.retry.len > 0) && t.checks == 0 { t.unmatched = true; return str("no matching case"); }
     return [];
 }
 fn has_exempt_row(t: Test&) -> bool {
@@ -147,7 +149,7 @@ fn fail(t, reason: u8[:], file: u8[:] = src_file(), line: i64 = src_line()) {
     fail_raw(t, reason, file, line);
 }
 fn gt_apply_policy(t: Test&, message: u8[>..]&) {
-    if !t.strict { return; }
+    if !t.strict || t.allow_skipped { return; }
     if t.skipped { message.append(" (unexpected skip)"); t.skipped = false; }
     if t.pending_outcome { message.append(" (unexpected pending)"); t.pending_outcome = false; }
 }
@@ -661,7 +663,7 @@ fn run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file: u
         let filter = t.row_filter;
         if filter[0] == '=' { allowed = if numeric { filter[1..] == str(number) } else { filter[1..] == label }; }
         else if numeric { allowed = filter == str(number); }
-        else { allowed = filter == id || (find(filter, " ") >= 0 && filter == label); }
+        else { allowed = filter == id; }
     }
     if !allowed || (t.failed && t.fail_fast) { return; }
     if t.retry_rows {

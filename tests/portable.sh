@@ -28,7 +28,8 @@ fn test_cli(t: Test&) {
 GOOSE
 export GOOSE_TEST_BINARY_echo=/bin/echo
 "$runner" verify tests/basic.goose --strict >log
-grep -q '7 passed, 0 failed' log
+grep -q '^\[debug+native\] 7 passed, 0 failed' log
+test "$(wc -l <log)" = 1
 )
 (
 cd "$project"
@@ -89,6 +90,7 @@ test "$(wc -l <log)" = 5
 grep -q 'plain::test_one_more' manifest
 "$runner" --quiet >log
 grep -q 'aggregate: 9 passed' log
+test "$(wc -l <log)" = 1
 "$runner" 'basic::test_numbers[2]' --profile ci >log
 grep -q 'aggregate: 2 passed' log
 "$runner" --debug test_cli >log
@@ -105,7 +107,7 @@ fn test_spin(t: Test&) { while clock_ns() > 0 {} }
 fn test_ok(t: Test&) { t.truth(true); }
 GOOSE
 rc=0
-"$runner" fault --isolation process --jobs 2 --timeout 1 --json results --junit report >log || rc=$?
+"$runner" fault --verbose --isolation process --jobs 2 --timeout 1 --json results --junit report >log || rc=$?
 test "$rc" = 124
 grep -q 'CRASH fault::test_exit' log
 grep -q 'FAIL fault::test_assert: assert failed' log
@@ -131,7 +133,7 @@ printf '\nplain::test_one native\n' >.cache/goose/history/tests/plain.goose.fail
 "$runner" plain --both --failed >log
 grep -q 'aggregate: 2 passed' log
 printf 'import testing;\nfn test_empty(t: Test&) {}\n' >tests/empty.goose
-if "$runner" empty --strict >log; then exit 1; fi
+if "$runner" empty >log; then exit 1; fi
 grep -q 'no assertions' log
 "$runner" --help | grep -q -- '--isolation'
 )

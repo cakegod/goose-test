@@ -10,8 +10,12 @@ project_options() {
             --list) listing=1;;
             --failed) retry_previous=1; opts+=(--failed);;
             --debug|--native|--both) override[backend]=${arg#--};;
-            --strict) override[strict]=true;;
-            --quiet|--verbose|--timings|--allow-skipped|--fail-on-skipped|--fail-fast|--keep-failed) opts+=("$arg");;
+            --strict|--permissive)
+                local policy=true
+                [[ $arg == --strict ]] || policy=false
+                [[ -z ${override[strict]:-} || ${override[strict]} == "$policy" ]] || invalid 'conflicting strict policies'
+                override[strict]=$policy;;
+            --quiet|--verbose|--timings|--allow-skipped|--fail-fast|--keep-failed) opts+=("$arg");;
             --profile|--format|--jobs|--suite-jobs|--json|--junit|--timeout|--isolation|--retries|--seed|--case)
                 [[ -n ${1:-} && $1 != --* ]] || invalid "missing value for $arg"
                 case $arg in
@@ -57,7 +61,7 @@ project_options() {
         native|debug) backends=("${settings[backend]:-native}");;
         *) invalid 'expected native, debug or both';;
     esac
-    case ${settings[strict]:-false} in true) opts+=(--strict);; false) ;; *) invalid 'invalid strict policy';; esac
+    case ${settings[strict]:-true} in true) ;; false) opts+=(--permissive);; *) invalid 'invalid strict policy';; esac
     suite_jobs=${settings[suite-jobs]:-1}; worker_jobs=${settings[jobs]:-1}
     [[ $worker_jobs != auto ]] || worker_jobs=$(nproc)
     [[ $suite_jobs =~ ^[1-9][0-9]{0,2}$ && $worker_jobs =~ ^[1-9][0-9]{0,3}$ ]] || invalid 'invalid jobs'

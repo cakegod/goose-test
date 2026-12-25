@@ -17,11 +17,11 @@ fn load_prior(retry:bool)->u8[>..] {
     return prior;
 }
 let prior=load_prior(retry_mode);
-struct Options {timed:bool,retry:bool,seed:i64,selected:i64,fast:bool,strict:bool,label:u8[],history:u8[]}
-struct Result {id:i64,failed:bool,skipped:bool,pending:bool=false,partial:bool=false,cases:i64=0,assertions:i64=0,ns:i64=0,message:u8[]=[],rows:Row[]=[],verified:RetryCase[]=[],snapshots:SnapshotCandidate[]=[]}
+struct Options {timed:bool,retry:bool,seed:i64,selected:i64,fast:bool,strict:bool,allow_skipped:bool,label:u8[],history:u8[]}
+struct Result {id:i64,failed:bool,skipped:bool,pending:bool=false,partial:bool=false,unmatched:bool=false,cases:i64=0,assertions:i64=0,ns:i64=0,message:u8[]=[],rows:Row[]=[],verified:RetryCase[]=[],snapshots:SnapshotCandidate[]=[]}
 fn run_one(id:i64,opts:Options&) -> Result {
     let partial=opts.retry && opts.history.len>0 && find(opts.history,str("\n",key(id),"\n"))<0;
-    var t=Test {timed:opts.timed,retry:if partial {opts.history[..]} else {""},row_filter:opts.label,fail_fast:opts.fast,strict:opts.strict,name:key(id),id:id,seed:opts.seed,selected:opts.selected};
+    var t=Test {timed:opts.timed,retry:if partial {opts.history[..]} else {""},row_filter:opts.label,fail_fast:opts.fast,strict:opts.strict,allow_skipped:opts.allow_skipped,name:key(id),id:id,seed:opts.seed,selected:opts.selected};
     if opts.history.len>0 {
         let prefix=str(key(id),"[");
         for entry in split(opts.history,'\n') {
@@ -62,9 +62,9 @@ fn run_one(id:i64,opts:Options&) -> Result {
         t.incomplete=false; t.iteration=-1; t.current_label=""; message.clear();
     }
     if t.strict && message.len==0 && t.assertions==0 && t.rows.len==0 {
-        return Result {id:id,failed:true,skipped:false,pending:false,partial:partial,cases:t.checks,assertions:t.assertions,ns:ns,message:"no assertions",rows:copy(t.rows),verified:copy(t.verified),snapshots:copy(t.snapshots)};
+        return Result {id:id,failed:true,skipped:false,pending:false,partial:partial,unmatched:t.unmatched,cases:t.checks,assertions:t.assertions,ns:ns,message:"no assertions",rows:copy(t.rows),verified:copy(t.verified),snapshots:copy(t.snapshots)};
     }
-    return Result {id:id,failed:t.failed || (message.len!=0 && !t.skipped && !t.pending_outcome),skipped:t.skipped,pending:t.pending_outcome,partial:partial,cases:t.checks,assertions:t.assertions,ns:ns,message:diagnostic(message),rows:copy(t.rows),verified:copy(t.verified),snapshots:copy(t.snapshots)};
+    return Result {id:id,failed:t.failed || (message.len!=0 && !t.skipped && !t.pending_outcome),skipped:t.skipped,pending:t.pending_outcome,partial:partial,unmatched:t.unmatched,cases:t.checks,assertions:t.assertions,ns:ns,message:diagnostic(message),rows:copy(t.rows),verified:copy(t.verified),snapshots:copy(t.snapshots)};
 }
 fn number(s:u8[:])->i64 {
     let n,ok=parse_int(s);
@@ -74,7 +74,7 @@ fn key(id:i64)->const u8[:] {
     let full=name(id);
     return full[..find(full," (")];
 }
-fn enabled(flag:u8[:])->bool {return find(a[11],flag)>=0;}
+fn enabled(flag:u8[:])->bool {return find(str(" ",a[11]," "),str(" ",flag," "))>=0;}
 fn ::main(){goose_test_runner::start_suite();}
 fn start_suite(){
 
@@ -130,7 +130,7 @@ fn start_suite(){
         }
         sort(pending) {x,y=> durations[x]>durations[y] || (durations[x]==durations[y] && x<y)};
     }
-    let opts=Options {enabled("--timings") || enabled("--verbose") || a[6].len>0 || a[7].len>0,retry_mode,number(a[3]),number(a[4]),enabled("--fail-fast"),enabled("--strict"),if bracket<0 {str("")} else {str(a[2][bracket+1..case_filter])},copy(prior)};
+    let opts=Options {enabled("--timings") || enabled("--verbose") || a[6].len>0 || a[7].len>0,retry_mode,number(a[3]),number(a[4]),enabled("--fail-fast"),!enabled("--permissive"),enabled("--allow-skipped"),if bracket<0 {str("")} else {str(a[2][bracket+1..case_filter])},copy(prior)};
     schedule(pending,opts,jobs,results);
     if rows_mode {
         var listed=0;
@@ -167,11 +167,11 @@ fn start_suite(){
     var jsonl:u8[>..]=[];var junit:u8[>..]=[];var failures:u8[>..]=[];var approval_paths:u8[>..]=[];
     let approval_id,approval_error=publish_snapshots(ids,order,label,tag,approval_count,approval_paths);
     var count=0;
-    let timing=enabled("--timings") || enabled("--verbose");let quiet=enabled("--quiet");
-    fn emit(label:u8[:],bad:bool,skip_row:bool,pending_row:bool,ns:i64,msg:u8[:],iterations:i64,mark_done:bool){
+    let timing=enabled("--timings") || enabled("--verbose");let quiet=!enabled("--verbose");
+    fn emit(label:u8[:],bad:bool,skip_row:bool,pending_row:bool,ns:i64,msg:u8[:],iterations:i64,mark_done:bool,unmatched:bool=false){
         count++;
         report(label,bad,skip_row,pending_row,ns,msg,iterations,jsonl,junit,a[6].len>0,a[7].len>0);
-        if bad {format(failures,"fail ",label,"\n");}
+        if bad && !unmatched {format(failures,"fail ",label,"\n");}
         else if !skip_row && !pending_row && mark_done {format(failures,"done ",label,"\n");}
         if timing {print(tag,label,": ",ns," ns");}
         if bad {failed++; print(tag,"FAIL ",label,": ",msg);}
@@ -187,7 +187,7 @@ fn start_suite(){
         for row in r.rows {
             let bad=row_bad(row); let skip_row=row_skipped(row); let pending_row=row_pending(row);
             let failure=diagnostic(row_message(row));
-            let row_ns=if r.ns>0 && timing {row.ns} else {row.ns};
+            let row_ns=row.ns;
             emit(str(key(id),"[",row_id(row),"]"),bad,skip_row,pending_row,row_ns,failure,1,true);
         }
         if approval_id==id {
@@ -195,13 +195,15 @@ fn start_suite(){
             continue;
         }
         let parent_done=!r.partial && !r.pending && !r.skipped && !r.failed && bracket<0 && opts.selected<0 && !opts.fast;
-        if r.rows.len==0 || r.message.len>0 {emit(key(id),r.failed && !r.skipped && !r.pending,r.skipped,r.pending,r.ns,diagnostic(r.message),r.cases,parent_done);}
+        if r.rows.len==0 || r.message.len>0 {emit(key(id),r.failed && !r.skipped && !r.pending,r.skipped,r.pending,r.ns,diagnostic(r.message),r.cases,parent_done,r.unmatched);}
         else if parent_done {format(failures,"done ",key(id),"\n");}
         for verified in r.verified {format(failures,"done ",key(id),"[seed=",verified.seed,",case=",verified.index,"]\n");}
     }
     let function_count=results.len;
     let summary=str(passed," passed, ",failed," failed, ",skipped," skipped; ",cases_count," iterations; functions=",function_count,", assertions=",assertion_count,", pending=",pending_count,", approved=",approval_count,", seed=",opts.seed);
-    print(tag,summary);
+    if a[1]=="verify" && quiet && failed==0 {
+        if !write_file(str(a[8],".summary"),summary) {abort("cannot save verification summary");}
+    } else if !quiet || failed>0 || !enabled("--aggregate") {print(tag,summary);}
     if a[6].len>0 {
         var summary_line:u8[>..]=[];
         format(summary_line,"{\"type\":\"summary\",\"label\":");
@@ -220,13 +222,9 @@ fn start_suite(){
             if !append_file(log,str("suite ",suite_name," label ",label,"\n",approval_paths)) {abort("cannot record snapshot approvals");}
         }
     }
-    let fail_on_skipped=enabled("--fail-on-skipped");
     var final_rc=0;
     if failed>0 {final_rc=1;}
-    else if fail_on_skipped && (skipped>0 || pending_count>0) {
-        print(tag,"FAILED: skipped/pending outcomes are not allowed by --fail-on-skipped");
-        final_rc=1;
-    } else if passed==0 && (skipped>0 || pending_count>0) && !enabled("--allow-skipped") {
+    else if passed==0 && (skipped>0 || pending_count>0) && !enabled("--allow-skipped") {
         print(tag,"UNRUN: no passing outcomes (",skipped," skipped, ",pending_count," pending); pass --allow-skipped to permit this");
         final_rc=4;
     }

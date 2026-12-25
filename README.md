@@ -44,7 +44,7 @@ automatically; no `main` is needed.
 - Assertions need `Test&`. A helper that checks values must take a generic test
   type: `fn helper<T>(t: T&) { t.truth(true); }`.
 - `t.each`, `t.cases` and `t.named` make rows. Filter one row with
-  `--filter 'suite::function[id]'`; `goose-test list SUITE --rows` prints
+  `--filter 'suite::function[id]'` for an encoded ID or `--filter 'suite::function[=display label]'` for a display label. `goose-test list SUITE --rows` prints
   row IDs.
 - `t.skip("reason")` skips a case, `t.pending("reason")` marks a pending one,
   and `t.xfail("reason") { ... };` marks a known failure. Pending is not passed.
@@ -108,8 +108,12 @@ recorded cases stay unresolved and fail replay with a stale selection error.
 
 - `--both` runs debug and native in project mode.
 - `--debug` or `--native` picks one backend.
-- `--quiet` hides PASS lines. `--strict` fails tests with no counted
-  assertions, and also rejects skipped or pending outcomes.
+- Strict and quiet are the defaults, including in standalone binaries. Each test, row
+  and generated iteration must check something. Skips and pending outcomes fail.
+  Use `--allow-skipped` to permit these outcomes while keeping assertion checks.
+  `--permissive` (or `strict=false`) permits empty tests and mixed skips. A run
+  with only skips or pending outcomes still exits 4 unless explicitly allowed.
+  `--verbose` prints passes and timings. `--strict` overrides project configuration.
 - `--json FILE` and `--junit FILE` write machine-readable reports. Report
   destinations are checked before tests run. A backend that times out or fails
   before producing results writes a synthetic suite error event, summary and

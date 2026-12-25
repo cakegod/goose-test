@@ -37,6 +37,6 @@ fn test_run_line(t: Test&) {
     };
 }
 fn test_named_id_line(t: Test&) {
-    t.named_id("dup", "first") {};
+    t.named_id("dup", "first") { t.truth(true); };
     t.named_id("dup", "second") {};
 }

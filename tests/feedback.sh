@@ -74,10 +74,10 @@ must_grep B2_B3_B4_imports '1 passed, 0 failed, 0 skipped; 0 iterations; functio
 
 # M1: suite argv after -- reach t.raw_args()/first_raw_arg() on both backends,
 # and the runner passes the trailing count, not a fixed argv layout.
-run_status M1_args 0 ./goose-test verify tests/feedback/args.goose --jobs 2 --quiet -- alpha 'beta gamma'
+run_status M1_args 0 ./goose-test verify tests/feedback/args.goose --jobs 2 --verbose -- alpha 'beta gamma'
 must_grep M1_args '[debug] 1 passed, 0 failed, 0 skipped'
 must_grep M1_args '[native] 1 passed, 0 failed, 0 skipped'
-run_status M1_args_empty 0 ./goose-test verify tests/feedback/args_empty.goose --jobs 2 --quiet
+run_status M1_args_empty 0 ./goose-test verify tests/feedback/args_empty.goose --jobs 2 --verbose
 must_grep M1_args_empty '[debug] 1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=2'
 must_grep M1_args_empty '[native] 1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=2'
 
@@ -121,7 +121,7 @@ must_grep m3_same_file_fail 'assertions_fail.goose:10: failure: expected same fi
 must_grep m3_same_file_fail 'have different device/inode [identity reason]'
 
 # M6: environment overlays ambient env; clear_environment replaces it.
-run_status M6_env 0 env GT_BASE=kept ./goose-test verify tests/feedback/env.goose --jobs 2 --quiet
+run_status M6_env 0 env GT_BASE=kept ./goose-test verify tests/feedback/env.goose --jobs 2 --verbose
 must_grep M6_env '[debug] 6 passed, 0 failed, 0 skipped'
 must_grep M6_env '[native] 6 passed, 0 failed, 0 skipped'
 run_status sandbox_options 0 ./goose-test run tests/feedback/sandbox.goose --native --quiet
@@ -153,7 +153,7 @@ must_grep M7_long 'stderr (0 bytes): '
 if (( $(wc -c <"$out/M7_long.log") > 6000 )); then fail "M7_long: output was not bounded"; fi
 
 # M8, m1: display labels with spaces, duplicate suffixing, multiple tables,
-# list --rows, JSON names and raw/encoded/display filter selection.
+# list --rows, JSON names and encoded/display filter selection.
 run_status M8_labels 0 ./goose-test run tests/feedback/labels.goose --native --quiet --json "$out/labels.jsonl"
 must_grep M8_labels '7 passed, 0 failed, 0 skipped; 7 iterations; functions=1, assertions=7'
 grep -Fq 'labels::test_labels[Ice%20Nova]' "$out/labels.jsonl" || fail 'M8 JSON: missing encoded Ice Nova row'
@@ -167,7 +167,7 @@ must_grep M8_rows 'labels::test_labels[Ice%20Nova]'
 must_grep M8_rows 'labels::test_labels[dup#2]'
 must_grep M8_rows 'labels::test_labels[3]'
 must_log_lines M8_rows 7
-for filter in 'Ice Nova' 'Ice%20Nova'; do
+for filter in '=Ice Nova' 'Ice%20Nova'; do
     label="M8_filter_${filter// /_}"
     run_status "$label" 0 ./goose-test run tests/feedback/labels.goose --native --quiet --filter "labels::test_labels[$filter]"
     must_grep "$label" '1 passed, 0 failed, 0 skipped; 1 iterations'
@@ -182,7 +182,7 @@ for id in @1 1 1a same 'same#2'; do
     run_status exact 0 ./goose-test run tests/feedback/identity.goose --debug --filter "identity::test_mixed[$id]"
     must_grep exact '1 passed, 0 failed'
 done
-run_status display 0 ./goose-test verify tests/feedback/identity.goose --filter 'test_mixed[=same]'
+run_status display 0 ./goose-test verify tests/feedback/identity.goose --filter 'test_mixed[=same]' --verbose
 must_grep_count display '3 passed, 0 failed' 2
 run_status M8_filter_dup2 0 ./goose-test run tests/feedback/labels.goose --native --quiet --filter 'labels::test_labels[dup#2]'
 must_grep M8_filter_dup2 '1 passed, 0 failed, 0 skipped; 1 iterations'
@@ -204,7 +204,7 @@ run_status M9_list 0 ./goose-test list tests/feedback/counts.goose
 must_line_count M9_list "$out/M9_list.log" 2
 run_status M9_rows 0 ./goose-test list tests/feedback/counts.goose --rows
 must_log_lines M9_rows 4
-run_status M9_verify 0 ./goose-test verify tests/feedback/counts.goose --jobs 2 --quiet --json "$out/verify.jsonl" --junit "$out/verify.xml"
+run_status M9_verify 0 ./goose-test verify tests/feedback/counts.goose --jobs 2 --verbose --json "$out/verify.jsonl" --junit "$out/verify.xml"
 must_grep M9_verify '[debug] 4 passed, 0 failed, 0 skipped; 3 iterations; functions=2, assertions=4'
 must_grep M9_verify '[native] 4 passed, 0 failed, 0 skipped; 3 iterations; functions=2, assertions=4'
 grep -Fq '"label":"debug"' "$out/verify.jsonl" || fail 'M9 verify JSON missing debug label'
@@ -234,7 +234,7 @@ file_count M9_many_fail_xml "$out/many_fail.xml" 'suite="tests/feedback/helper_b
 
 # M10: verify prefixes PASS lines and summaries with backend labels; reports
 # retain both backends instead of overwriting the first.
-run_status M10_verify 0 ./goose-test verify tests/feedback/counts.goose --jobs 2
+run_status M10_verify 0 ./goose-test verify tests/feedback/counts.goose --jobs 2 --verbose
 must_grep M10_verify '[debug] PASS counts::test_plain'
 must_grep M10_verify '[native] PASS counts::test_plain'
 must_grep_count M10_verify 'passed, 0 failed, 0 skipped; 3 iterations; functions=2, assertions=4' 2
@@ -257,14 +257,14 @@ run_status M14_helper_good 0 ./goose-test check tests/feedback/helper_good.goose
 
 # M12, M17: skipped-only runs exit 4, opt-in exits, skip reasons name the env
 # variable, and one game layout variable accepts newline-separated roots.
-run_status M12_skip 4 ./goose-test run tests/feedback/env_gate.goose --debug --quiet
+run_status M12_skip 4 ./goose-test run tests/feedback/env_gate.goose --debug --quiet --permissive
 must_grep M12_skip 'SKIP env_gate::test_sample_roots: sample external root checks: set GOOSE_TEST_SAMPLE_ROOTS'
 must_grep M12_skip '0 passed, 0 failed, 1 skipped; 0 iterations'
 must_grep M12_skip 'UNRUN: no passing outcomes'
 run_status M12_allow 0 ./goose-test run tests/feedback/env_gate.goose --debug --quiet --allow-skipped
 must_grep M12_allow '0 passed, 0 failed, 1 skipped'
-run_status M12_fail 1 ./goose-test run tests/feedback/env_gate.goose --debug --quiet --fail-on-skipped
-must_grep M12_fail 'FAILED: skipped/pending outcomes are not allowed by --fail-on-skipped'
+run_status M12_fail 1 ./goose-test run tests/feedback/env_gate.goose --debug --quiet
+must_grep M12_fail 'unexpected skip'
 run_status M17_roots 0 env GOOSE_TEST_SAMPLE_ROOTS=$'/tmp/sample-a\n/tmp/sample-b' ./goose-test run tests/feedback/env_gate.goose --native --quiet
 must_grep M17_roots '1 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1'
 
@@ -305,7 +305,7 @@ must_grep L1_locations 'locations.goose:29: failure: cannot start or capture /de
 must_grep L1_locations 'locations.goose:32: failure: expected empty value, got out'
 must_grep L1_locations 'locations.goose:36: failure: sandbox already sets cwd'
 must_grep L1_locations 'locations.goose:41: failure: duplicate case id: dup'
-must_grep L1_locations '1 passed, 12 failed, 0 skipped; 1 iterations; functions=12, assertions=7'
+must_grep L1_locations '1 passed, 12 failed, 0 skipped; 1 iterations; functions=12, assertions=8'
 must_not_grep L1_locations 'testing/testing.goose:'
 must_not_grep L1_locations 'process/process.goose:'
 
@@ -318,7 +318,7 @@ run_status R1_timeout_report 124 ./goose-test run tests/hostile.goose --filter t
 grep -Fq '{"name":"suite error","label":"native","status":"fail","iterations":0,"ns":0,"message":"suite timed out after 1s"}' "$out/timeout.jsonl" || fail 'R1 timeout JSON missing failure event'
 grep -Fq '"type":"summary","label":"native","suite":"tests/hostile.goose","passed":0,"failed":1' "$out/timeout.jsonl" || fail 'R1 timeout JSON missing summary'
 grep -Fq '<failure>suite timed out after 1s</failure>' "$out/timeout.xml" || fail 'R1 timeout JUnit missing failure'
-run_status R1_verify_rc 1 ./goose-test verify tests/feedback/verify_rc.goose --quiet --json "$out/vrc.jsonl" --junit "$out/vrc.xml"
+run_status R1_verify_rc 1 ./goose-test verify tests/feedback/verify_rc.goose --quiet --json "$out/vrc.jsonl" --junit "$out/vrc.xml" --permissive
 must_grep R1_verify_rc '[debug] 0 passed, 1 failed, 0 skipped'
 must_grep R1_verify_rc '[native] UNRUN: no passing outcomes'
 grep -Fq '"label":"debug"' "$out/vrc.jsonl" || fail 'R1 verify rc JSON missing debug'
@@ -343,7 +343,7 @@ must_grep R1_vm_nomatch 'No matching tests'
 run_status R1_vm_failfast 1 ./goose-test verify-many tests/negative.goose tests/feedback/counts.goose --suite-jobs 1 --fail-fast --quiet
 must_grep R1_vm_failfast 'aggregate: 0 passed, 2 failed, 0 skipped; 0 iterations; functions=2, assertions=2, pending=0, approved=0, suites=1'
 must_not_grep R1_vm_failfast 'counts::'
-run_status R1_vm_skip_pass 0 ./goose-test verify-many tests/feedback/env_gate.goose tests/feedback/counts.goose --suite-jobs 2 --quiet
+run_status R1_vm_skip_pass 0 ./goose-test verify-many tests/feedback/env_gate.goose tests/feedback/counts.goose --suite-jobs 2 --quiet --allow-skipped
 must_grep R1_vm_skip_pass 'aggregate: 8 passed, 0 failed, 2 skipped; 6 iterations; functions=6, assertions=8, pending=0, approved=0, suites=2'
 run_status R1_bad_report 2 ./goose-test run tests/feedback/counts.goose --json "$out/no-such-dir/report.jsonl" --quiet
 must_grep R1_bad_report 'Cannot write JSON report:'
@@ -378,7 +378,7 @@ run_status R2_preserve_return 1 ./goose-test run tests/feedback/preserve_return.
 must_grep R2_preserve_return 'FAIL preserve_return::test_preserve_done_row_modified[modified]: preserve_return.goose:9:'
 must_grep R2_preserve_return 'first difference at byte 0'
 must_grep R2_preserve_return '1 passed, 1 failed, 0 skipped; 2 iterations; functions=2, assertions=2'
-run_status R1_verify_approve 0 ./goose-test verify tests/feedback/snapshot.goose --approve --quiet
+run_status R1_verify_approve 0 ./goose-test verify tests/feedback/snapshot.goose --approve --verbose
 must_grep R1_verify_approve '[native] APPROVE snapshot::test_snapshot:'
 must_grep R1_verify_approve '[native] 1 passed, 0 failed'
 grep -Fq 'suite tests/feedback/snapshot.goose label native' .cache/goose/history/tests/feedback/snapshot.goose.approved || fail 'R1 approval log missing native entry'
@@ -406,7 +406,7 @@ must_file_grep docs/plan.md 'verify-many'
 must_file_grep API.md 'embed_file'
 
 # m1: multiple cases tables share global row IDs while callbacks use local offsets.
-run_status m1_cases 1 ./goose-test run tests/feedback/cases.goose --native
+run_status m1_cases 1 ./goose-test run tests/feedback/cases.goose --native --verbose
 must_grep m1_cases 'PASS cases::test_two_tables[0]'
 must_grep m1_cases 'FAIL cases::test_two_tables[1]'
 must_grep m1_cases 'PASS cases::test_two_tables[2]'
@@ -445,10 +445,10 @@ must_grep m2_update 'first difference at byte 0 (expected 10 bytes, got 14)'
 must_grep_count m2_update 'SNAPSHOT UPDATED' 1
 
 # m4: approved early row exit; bare return still fails and names the row.
-run_status m4_done_row 1 ./goose-test run tests/feedback/done_row.goose --native
+run_status m4_done_row 1 ./goose-test run tests/feedback/done_row.goose --native --verbose
 must_grep m4_done_row 'PASS done_row::test_early[has%20space]'
 must_grep m4_done_row "FAIL done_row::test_bare: incomplete callback: bare return escaped row 'early exit'; use t.done_row() or t.skip()"
-run_status nested 0 ./goose-test verify tests/feedback/done_row.goose --filter nested --strict
+run_status nested 0 ./goose-test verify tests/feedback/done_row.goose --filter nested --strict --verbose
 must_grep_count nested '1 passed, 0 failed' 2
 must_grep m4_done_row '2 passed, 1 failed, 0 skipped'
 run_status m4_early 0 ./goose-test run tests/feedback/done_row.goose --native --quiet --filter test_early
@@ -465,11 +465,11 @@ must_file_grep docs/plan.md 'tools/benchmark.sh'
 run_status strict_pending 1 ./goose-test verify tests/feedback/policy.goose --strict --jobs 2
 must_grep_count strict_pending '1 passed, 5 failed, 0 skipped' 2
 must_grep_count strict_pending 'unexpected pending' 10
-run_status normal_pending 0 ./goose-test verify tests/feedback/policy.goose
+run_status normal_pending 0 ./goose-test verify tests/feedback/policy.goose --permissive --verbose
 must_grep_count normal_pending 'pending=5' 2
 
 # m7: pending/xfail are separate outcomes and never counted as passed.
-run_status m7_pending 4 ./goose-test run tests/feedback/pending.goose --debug --quiet --json "$out/pending.jsonl" --junit "$out/pending.xml"
+run_status m7_pending 4 ./goose-test run tests/feedback/pending.goose --debug --quiet --json "$out/pending.jsonl" --junit "$out/pending.xml" --permissive
 must_grep m7_pending 'PENDING pending::test_pending: not ready'
 must_grep m7_pending 'PENDING pending::test_xfail: pending: known bug (pending.goose:4: failure: expected 2, got 3)'
 must_grep m7_pending '0 passed, 0 failed, 0 skipped; 0 iterations; functions=2, assertions=1, pending=2'
@@ -478,19 +478,19 @@ grep -Fq '<testsuite tests="2" failures="0" skipped="2" pending="2"' "$out/pendi
 grep -Fq '<skipped type="pending" message="not ready"/>' "$out/pending.xml" || fail 'm7 JUnit missing pending status'
 if grep -Fq '"status":"pass"' "$out/pending.jsonl"; then fail 'm7 pending was counted as pass'; fi
 run_status m7_allow 0 ./goose-test run tests/feedback/pending.goose --debug --quiet --allow-skipped
-run_status m7_fail 1 ./goose-test run tests/feedback/pending.goose --debug --quiet --fail-on-skipped
-must_grep m7_fail 'FAILED: skipped/pending outcomes are not allowed by --fail-on-skipped'
+run_status m7_fail 1 ./goose-test run tests/feedback/pending.goose --debug --quiet
+must_grep m7_fail 'unexpected pending'
 run_status m7_xpass 1 ./goose-test run tests/feedback/xpass.goose --debug --quiet
 must_grep m7_xpass 'unexpected pass (XPASS): should fail'
-run_status xfail_edges 4 ./goose-test run tests/feedback/xfail_edges.goose --native --quiet --json "$out/xfail_edges.jsonl" --junit "$out/xfail_edges.xml"
+run_status xfail_edges 4 ./goose-test run tests/feedback/xfail_edges.goose --native --quiet --json "$out/xfail_edges.jsonl" --junit "$out/xfail_edges.xml" --permissive
 must_grep xfail_edges 'SKIP xfail_edges::test_xf_skip: skip inside'
 must_grep xfail_edges 'PENDING xfail_edges::test_xf_pending: pending inside'
 must_grep xfail_edges 'SKIP xfail_edges::test_xf_row_skip[r]: skip inside'
 must_grep xfail_edges 'PENDING xfail_edges::test_xf_nested: pending: inner ('
 must_grep xfail_edges '0 passed, 0 failed, 2 skipped; 1 iterations; functions=4, assertions=1, pending=2'
 grep -Fq '<testsuite tests="4" failures="0" skipped="4" pending="2"' "$out/xfail_edges.xml" || fail 'xfail_edges JUnit skipped count'
-grep -Fq '<testcase name="xfail_edges::test_xf_skip"><skipped type="skip" message="skip inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges emitted a duplicate skipped element'
-grep -Fq '<testcase name="xfail_edges::test_xf_pending"><skipped type="pending" message="pending inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges did not keep pending'
+grep -Fq '<testcase name="xfail_edges::test_xf_skip" classname="native"><skipped type="skip" message="skip inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges emitted a duplicate skipped element'
+grep -Fq '<testcase name="xfail_edges::test_xf_pending" classname="native"><skipped type="pending" message="pending inside"/></testcase>' "$out/xfail_edges.xml" || fail 'xfail_edges did not keep pending'
 must_line_count xfail_edges_json "$out/xfail_edges.jsonl" 5
 run_status bare_second 1 ./goose-test run tests/feedback/row_edges.goose --native --quiet --filter bare_second
 must_grep bare_second "incomplete callback: bare return escaped row 'second'; use t.done_row() or t.skip()"
@@ -498,21 +498,21 @@ must_not_grep bare_second 'firstsecond'
 run_status bare_numeric 1 ./goose-test run tests/feedback/row_edges.goose --native --quiet --filter bare_numeric
 must_grep bare_numeric "incomplete callback: bare return escaped row '1'; use t.done_row() or t.skip()"
 must_not_grep bare_numeric "escaped row '01'"
-run_status expect_skip 0 ./goose-test run tests/feedback/expect_skip.goose --native --quiet
+run_status expect_skip 0 ./goose-test run tests/feedback/expect_skip.goose --native --quiet --allow-skipped
 must_grep expect_skip '2 passed, 0 failed, 1 skipped; 4 iterations; functions=2, assertions=2, pending=1'
 must_not_grep expect_skip 'expected 2 assertions'
 run_status timing 1 ./goose-test run tests/feedback/timing.goose --native --timings --quiet
 row_ns=$(sed -n 's/^timing::test_timing\[seed=1,case=1\]: \([0-9][0-9]*\) ns$/\1/p' "$out/timing.log" | head -1)
 if [[ -z $row_ns || $row_ns -ge 80000000 ]]; then fail "timing: generated row reported $row_ns ns"; fi
-run_status m7_project_skip 4 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet
+run_status m7_project_skip 4 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet --permissive
 must_grep m7_project_skip 'SKIP legacy_mode::test_legacy_mode: legacy mode; set GOOSE_TEST_LEGACY_MODE=1'
-run_status m7_project_pending 4 env GOOSE_TEST_LEGACY_MODE=1 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet
+run_status m7_project_pending 4 env GOOSE_TEST_LEGACY_MODE=1 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet --permissive
 must_grep m7_project_pending 'PENDING legacy_mode::test_legacy_mode: pending: legacy expectation: current produces 3 (legacy_mode.goose:9: failure: expected 2, got 3)'
 must_grep m7_project_pending '0 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1, pending=1'
 run_status m7_project_allow 0 env GOOSE_TEST_LEGACY_MODE=1 ./goose-test run tests/feedback/legacy_mode.goose --native --quiet --allow-skipped
 must_grep m7_project_allow '0 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=1, pending=1'
 
-run_status api 0 ./goose-test verify tests/feedback/api.goose --strict
+run_status api 0 ./goose-test verify tests/feedback/api.goose --strict --verbose
 must_grep_count api '3 passed, 0 failed' 2
 run_status api_fail 1 ./goose-test verify tests/feedback/api_fail.goose
 must_grep_count api_fail '0 passed, 9 failed' 2

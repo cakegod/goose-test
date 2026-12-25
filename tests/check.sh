@@ -12,19 +12,19 @@ for backend in serial parallel; do
     hash=$(printf '%s' "examples/basic.goose/$backend" | sha256sum)
     rm -rf ".cache/goose/gt-${hash%% *}/wrap"
 done
-./goose-test verify examples/basic.goose --jobs 2 >"$out/basic"
+./goose-test verify examples/basic.goose --verbose --jobs 2 >"$out/basic"
 for backend in serial parallel; do
     hash=$(printf '%s' "examples/basic.goose/$backend" | sha256sum)
     test ! -e ".cache/goose/gt-${hash%% *}/wrap"
 done
 test "$(grep -c '11 passed, 0 failed, 0 skipped; 1010 iterations' "$out/basic")" = 2
-./goose-test verify tests/collision.goose --jobs 2 >"$out/collision"
+./goose-test verify tests/collision.goose --verbose --jobs 2 >"$out/collision"
 test "$(grep -c '1 passed, 0 failed, 0 skipped; 0 iterations' "$out/collision")" = 2
 ./goose-test run examples/basic.goose --debug --seed 76 --case 0 --filter bits | grep '1 iterations'
 if ./goose-test run examples/basic.goose --debug --filter nonexistent >"$out/empty" 2>&1; then exit 1; fi
 for jobs in 1 2; do
     code=0
-    ./goose-test run tests/negative.goose --jobs "$jobs" >"$out/negative$jobs" || code=$?
+    ./goose-test run tests/negative.goose --jobs "$jobs" --allow-skipped >"$out/negative$jobs" || code=$?
     test "$code" = 1
     grep -q '^teardown$' "$out/negative$jobs"
     grep -q 'expected 5, got 4' "$out/negative$jobs"
@@ -37,7 +37,7 @@ grep -q '0 passed, 3 failed' "$out/failed"
 test "$(wc -l <"$out/report")" = 4
 grep -q 'failures="3"' "$out/suite"
 code=0
-./goose-test run tests/negative.goose --filter test_skip --debug --junit "$out/skip" || code=$?
+./goose-test run tests/negative.goose --filter test_skip --debug --permissive --junit "$out/skip" || code=$?
 test "$code" = 4
 grep -q 'by design &amp; &lt;optional&gt;' "$out/skip"
 ./goose-test run tests/negative.goose --filter test_skip --debug --allow-skipped --junit "$out/skip-allowed" --quiet

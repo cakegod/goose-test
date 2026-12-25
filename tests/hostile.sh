@@ -19,7 +19,7 @@ for backend in --debug --native; do
     done
     ./goose-test run tests/hostile.goose "$backend" --filter test_healthy
     grep -qx "hostile::test_bytes ${backend#--}" .cache/goose/history/tests/hostile.goose.failed
-    reject run tests/hostile.goose "$backend" --filter test_empty --strict
+    reject run tests/hostile.goose "$backend" --filter test_empty
     grep -q 'no assertions' "$out/log"
 done
 for backend in --debug --native; do
@@ -62,7 +62,7 @@ SUITE
 reject list "$out/duplicates.goose"
 grep -q 'duplicate test: test_duplicate' "$out/log"
 for jobs in 1 3; do
-    reject run tests/review.goose --jobs "$jobs" --json "$out/events" --junit "$out/suite"
+    reject run tests/review.goose --jobs "$jobs" --allow-skipped --verbose --json "$out/events" --junit "$out/suite"
     grep -q '5 passed, 4 failed, 1 skipped' "$out/log"
     grep -q 'tests="10" failures="4" skipped="1"' "$out/suite"
     grep -q 'test_double\[same#2\]' "$out/log"
@@ -97,14 +97,14 @@ for backend in --debug --native; do
     ./goose-test run tests/guards.goose "$backend" --filter property --case 0
     reject run tests/guards.goose "$backend" --failed --filter property
     grep -q -- '--case 1' "$out/log"
-    reject run tests/callbacks.goose "$backend"
+    reject run tests/callbacks.goose "$backend" --allow-skipped
     grep -q '1 passed, 5 failed, 1 skipped' "$out/log"
     grep -q 'incomplete callback' "$out/log"
     grep -Fqx "callbacks::test_generated_return[seed=1,case=1] ${backend#--}" .cache/goose/history/tests/callbacks.goose.failed
-    reject run tests/callbacks.goose "$backend" --failed --filter generated_return
+    reject run tests/callbacks.goose "$backend" --allow-skipped --failed --filter generated_return
     grep -q 'callbacks::test_generated_return\[seed=1,case=1\]' "$out/log"
     ./goose-test run tests/callbacks.goose "$backend" --filter legit_pass --strict
-    reject run tests/callbacks.goose "$backend" --filter legit_fail
+    reject run tests/callbacks.goose "$backend" --allow-skipped --filter legit_fail
     grep -q '0 passed, 1 failed, 1 skipped' "$out/log"
     reject run tests/json_compare.goose "$backend" --strict
     grep -q '3 passed, 11 failed' "$out/log"
