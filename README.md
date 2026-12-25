@@ -115,7 +115,14 @@ recorded cases stay unresolved and fail replay with a stale selection error.
   with only skips or pending outcomes still exits 4 unless explicitly allowed.
   `--verbose` prints passes and timings. `--strict` overrides project configuration.
 - `--json FILE` and `--junit FILE` write machine-readable reports. Report
-  destinations are checked before tests run. A backend that times out or fails
+  destinations are checked before tests run. With `--json -` stdout contains only
+  JSONL and human output goes to stderr. Assertion failures include `backend`,
+  `file`, `line`, `check` and a replay argument array. Comparisons can include
+  bounded values and a JSON path or byte offset. Replay uses the original
+  project profile or suite arguments and never enables snapshot approval.
+  Summary `selected` and `executed` count functions per backend, `iterations`
+  counts cases, and `stale` counts unresolved case selections.
+  A backend that times out or fails
   before producing results writes a synthetic suite error event, summary and
   JUnit testcase instead of leaving missing or stale reports.
 - `--failed` reruns recorded failures. After `verify`, project `--both` and

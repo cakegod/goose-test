@@ -14,6 +14,7 @@ for a positive check even if zero assertions are otherwise allowed.
 | --- | --- |
 | Boolean | `truth`, `is_false` |
 | Values | `equal`, `not_equal`, `approx`, `less`, `greater`, `in_range` |
+| JSON | `json_equal` ignores object order, preserves array order and compares number spellings exactly. Duplicate keys fail. |
 | Bytes / text | `contains`, `excludes`, `starts_with`, `ends_with`, `bytes_equal` |
 | Optional reference | `is_some`, `is_none`, `require_some` |
 | Sequence | `empty`, `nonempty`, `contains_item`, `excludes_item`, `sorted` (nondecreasing), `unique` |

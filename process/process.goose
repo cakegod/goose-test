@@ -108,7 +108,7 @@ fn run(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOption
     let cwd = if root.len == 0 { opts.cwd } else { root };
     return t.invoke_process(argv, opts.input, cwd, opts.timeout_ms, opts.limit, opts.environment, opts.clear_environment, file, line);
 }
-fn checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64, reason: u8[:], file: u8[:], line: i64) -> u8[>..], u8[>..] {
+fn checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions, expected: i64, reason: u8[:], file: u8[:], line: i64, check: u8[:] = "setup") -> u8[>..], u8[>..] {
     let t .= process_test(owner);
     if expected < 0 || expected > 255 { t.fail_raw("expected exit code in 0..255", file, line); }
     let status, out, err = owner.run(argv, opts, file, line);
@@ -118,20 +118,20 @@ fn checked_process(owner, argv: const (const u8[:])[:], opts: ProcessOptions, ex
     if status < -128 { t.fail_raw(str("terminated by signal ", -128 - status, suffix, context), file, line); }
     if status == -2 { t.fail_raw(str("timed out after ", opts.timeout_ms, " ms", suffix, context), file, line); }
     if status == -3 { t.fail_raw(str("output exceeded ", opts.limit, " bytes per stream", suffix, context), file, line); }
-    if status != expected { t.fail_raw(str("expected exit ", expected, ", got ", status, suffix, context), file, line); }
+    if status != expected { t.fail_raw(str("expected exit ", expected, ", got ", status, suffix, context), file, line, check, str(status), str(expected)); }
     return out, err;
 }
 fn expect(owner, argv: const (const u8[:])[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 0, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) -> u8[>..], u8[>..] {
     record(process_test(owner));
-    return owner.checked_process(argv, opts, expected, reason, file, line);
+    return owner.checked_process(argv, opts, expected, reason, file, line, "expect");
 }
 fn reject(owner, argv: const (const u8[:])[:], hint: u8[:], opts: ProcessOptions = ProcessOptions {}, expected: i64 = 1, reason: u8[:] = "", file: u8[:] = src_file(), line: i64 = src_line()) {
     let t .= process_test(owner);
     record(t);
     if expected < 1 || expected > 255 || hint.len == 0 { t.fail_raw("expected nonzero status and diagnostic", file, line); }
-    let out, err = owner.checked_process(argv, opts, expected, reason, file, line);
-    if out.len > 0 { t.fail_raw(str("expected empty value, got ", show(out[..]), note(reason)), file, line); }
-    if find(err, hint) < 0 { t.fail_raw(str("expected to contain ", show(hint), " in ", show(err[..]), note(reason)), file, line); }
+    let out, err = owner.checked_process(argv, opts, expected, reason, file, line, "reject");
+    if out.len > 0 { t.fail_raw(str("expected empty value, got ", show(out[..]), note(reason)), file, line, "reject", show(out[..]), "empty"); }
+    if find(err, hint) < 0 { t.fail_raw(str("expected to contain ", show(hint), " in ", show(err[..]), note(reason)), file, line, "reject", show(err[..]), show(hint)); }
 }
 // Scope a directory to one block without holding an owning reference in Test.
 struct Sandbox { test: Test&, root: const u8[:] }

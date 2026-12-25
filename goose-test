@@ -30,7 +30,7 @@ usage() {
         echo 'Usage: goose-test [SELECTOR] [--list [--format json]] [--failed] [--profile NAME]'
         echo '  --debug|--native|--both --jobs N|auto --suite-jobs N --retries N --timeout SECONDS'
         echo '  --isolation thread|process|suite|serial  (process requires native)'
-        echo '  --strict|--permissive --quiet|--verbose --timings --json FILE --junit FILE; see README for goose-test.conf'
+        echo '  --strict|--permissive --quiet|--verbose --timings --json FILE|- --junit FILE; see README for goose-test.conf'
         echo 'Usage: goose-test run|build|list|check|verify|verify-many SUITE.goose... [OPTIONS]'
         echo 'Use goose-test COMMAND --help for options; --version for compiler compatibility.'
         return
@@ -53,7 +53,7 @@ usage() {
   --strict|--permissive --quiet|--verbose (strict and quiet by default)
   --fail-fast --timings --keep-failed
   --allow-skipped   Permit skips and pending outcomes, including all-skipped runs
-  --json FILE --junit FILE   Replace distinct reports (JSONL and XML)
+  --json FILE|- --junit FILE   Replace distinct reports (JSONL and XML)
 HELP
     if [[ $cmd != verify-many ]]; then
         echo '  --failed intersects the filter with prior failures; --approve writes snapshots; -- ARGS... forwards suite arguments.'
@@ -76,8 +76,8 @@ write_failure_report() {
     local label=$1 suite=$2 seed=$3 json_out=$4 xml_out=$5 rc=$6 message=$7
     if [[ -n $json_out ]]; then
         {
-            printf '{"name":"suite error","label":"%s","status":"fail","iterations":0,"ns":0,"message":"%s"}\n' "$label" "$message"
-            printf '{"type":"summary","label":"%s","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":0,"iterations":0,"assertions":0,"seed":%s}\n' "$label" "$suite" "$seed"
+            printf '{"name":"suite error","backend":"%s","status":"fail","iterations":0,"ns":0,"message":"%s"}\n' "$label" "$message"
+            printf '{"type":"summary","backend":"%s","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":0,"iterations":0,"assertions":0,"seed":%s,"scope":"suite","selected":0,"executed":0,"stale":0}\n' "$label" "$suite" "$seed"
         } >"$json_out" || return 0
     fi
     if [[ -n $xml_out ]]; then
@@ -125,7 +125,7 @@ esac
 if [[ $action == verify-many || $action == project ]]; then
     files=(); opts=(); suite_jobs=1; agg_json=; agg_junit=; seed_value=1
     backends=(debug native); retries=0; retry_previous=0; isolation=thread
-    filter_value=; fail_fast=0
+    filter_value=; fail_fast=0; scope=all
     declare -A groups=() artifacts=()
     targets=(); suite_count=
     if [[ $action == project ]]; then
@@ -149,15 +149,19 @@ if [[ $action == verify-many || $action == project ]]; then
     done
     (( ${#files[@]} > 0 )) || { echo 'verify-many needs at least one suite path' >&2; exit 2; }
     if ! [[ $seed_value =~ ^[0-9]{1,18}$ ]]; then echo 'Invalid value for --seed' >&2; exit 2; fi
-    for opt in "${opts[@]}"; do [[ $opt == --fail-fast ]] && fail_fast=1; done
+    for opt in "${opts[@]}"; do
+        case $opt in --fail-fast) fail_fast=1;; --filter|--case) scope=filtered;; esac
+    done
+    if (( retry_previous )); then scope=failed; fi
     for f in "${files[@]}"; do
       [[ ${f#.cache/goose/} =~ ^([a-zA-Z0-9_-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.goose$ && -f $f ]] || { echo "Invalid suite path: $f" >&2; exit 2; }
     done
     canonical() { realpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"; }
+    if [[ $agg_json == - ]]; then exec 3>&1 1>&2; fi
     if [[ -n $agg_json && -n $agg_junit ]]; then
       if [[ $agg_json == "$agg_junit" || ( -e $agg_json && -e $agg_junit && $agg_json -ef $agg_junit ) || $(canonical "$agg_json") == "$(canonical "$agg_junit")" ]]; then echo 'Use distinct report files' >&2; exit 2; fi
     fi
-    validate_report JSON "$agg_json"
+    if [[ $agg_json != - ]]; then validate_report JSON "$agg_json"; fi
     validate_report JUnit "$agg_junit"
     if [[ -n $filter_value ]]; then
       pattern=${filter_value%%[*}
@@ -280,7 +284,7 @@ if [[ $action == verify-many || $action == project ]]; then
           [[ -f "$tmp/$i.$backend.jsonl" ]] && cat "$tmp/$i.$backend.jsonl" >>"$tmp/aggregate.jsonl"
         done
       done
-      cp "$tmp/aggregate.jsonl" "$agg_json"
+      if [[ $agg_json == - ]]; then cat "$tmp/aggregate.jsonl" >&3; else cp "$tmp/aggregate.jsonl" "$agg_json"; fi
     fi
     if [[ -n $agg_junit ]]; then
       { echo '<testsuites>'
@@ -291,7 +295,7 @@ if [[ $action == verify-many || $action == project ]]; then
         done
         echo '</testsuites>'; } >"$agg_junit"
     fi
-    passed=0; failed=0; skipped=0; pending=0; approved=0; functions=0; iterations=0; assertions=0
+    passed=0; failed=0; skipped=0; pending=0; stale=0; selected=0; approved=0; functions=0; iterations=0; assertions=0
     for ((i=0; i<index; i++)); do
       for backend in "${backends[@]}"; do
         sf="$tmp/$i.$backend.jsonl"
@@ -299,10 +303,12 @@ if [[ $action == verify-many || $action == project ]]; then
         # A suite report always ends with its summary.
         line=$(tail -n1 "$sf")
         if [[ $line == '{"type":"summary"'* ]]; then
-          for key in passed failed skipped pending approved functions iterations assertions; do
+          for key in passed failed skipped pending approved functions iterations assertions selected stale; do
             if [[ $line =~ \"$key\":([0-9]+) ]]; then
               value=${BASH_REMATCH[1]}
               case $key in
+                selected) selected=$((selected + value));;
+                stale) stale=$((stale + value));;
                 passed) passed=$((passed + value));;
                 failed) failed=$((failed + value));;
                 skipped) skipped=$((skipped + value));;
@@ -318,7 +324,7 @@ if [[ $action == verify-many || $action == project ]]; then
       done
     done
     if [[ $status == 4 && $passed -gt 0 ]]; then status=0; fi
-    echo "aggregate: $passed passed, $failed failed, $skipped skipped; $iterations iterations; functions=$functions, assertions=$assertions, pending=$pending, approved=$approved, suites=${suite_count:-$launched}"
+    echo "aggregate: $passed passed, $failed failed, $skipped skipped; $iterations iterations; functions=$functions, assertions=$assertions, pending=$pending, approved=$approved, suites=${suite_count:-$launched}, scope=$scope, selected=$selected, executed=$functions, stale=$stale"
     exit "$status"
 fi
 (( $# )) || { usage "$action" >&2; exit 2; }
@@ -385,13 +391,20 @@ if [[ -n $json && -n $junit ]]; then
         echo 'Use distinct report files' >&2; exit 2
     fi
 fi
-validate_report JSON "$json"
+if [[ $json != - ]]; then validate_report JSON "$json"; fi
 validate_report JUnit "$junit"
 cache=.cache/goose
 mkdir -p "$cache"
 scratch=$(mktemp -d "$cache/test.XXXXXXXX")
+stream=
+if [[ $json == - ]]; then
+    exec 3>&1 1>&2
+    stream=$scratch/stdout.jsonl; json=$stream
+fi
 cleanup() {
-    if (( $? != 0 && keep )); then echo "Preserved fixtures: $scratch" >&2; return; fi
+    local rc=$?
+    if [[ -s $stream ]]; then cat "$stream" >&3; fi
+    if (( rc != 0 && keep )); then echo "Preserved fixtures: $scratch" >&2; return; fi
     rm -rf -- "$scratch"
 }
 trap cleanup EXIT

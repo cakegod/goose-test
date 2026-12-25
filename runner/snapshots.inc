@@ -50,7 +50,7 @@ fn publish_snapshots(ids:i64[:], order:Result&?[:], backend:u8[:], tag:u8[:], co
             let exists=read_file(path,previous);
             if exists && previous==item.data {continue;}
             if !write_file_atomic(path,item.data) {return id,str("cannot publish snapshot: ",path);}
-            if exists {print("SNAPSHOT UPDATED ",byte_difference(item.data,previous,path,""));}
+            if exists {let diff,_=byte_difference(item.data,previous,path,""); print("SNAPSHOT UPDATED ",diff);}
             else {print("SNAPSHOT CREATED ",path," (",item.data.len," bytes)");}
             format(paths,path,"\n");count++;
             print(tag,"APPROVE ",key(id),": ",path);

@@ -127,6 +127,7 @@ project_options() {
         esac
         exit 0
     fi
+    export GT_PROJECT_PROFILE="$profile"
     [[ $format == text ]] || invalid '--format requires --list'
     if (( retry_previous )) && [[ ! ${override[backend]+set} ]]; then
         (( need_debug || need_native )) || invalid "unrecognized failure history, run a full suite first"
@@ -141,6 +142,7 @@ project_options() {
 # Build once per suite. Each scheduled function gets its own scratch directory,
 # deadline and completion marker through the normal single-suite launcher.
 process_tasks() {
+    scope=filtered
     local file i suffix=
     [[ ${backends[*]} == native ]] || invalid 'process isolation requires native execution'
     if [[ $selector == *'['* ]]; then suffix="[${selector#*\[}"; fi
@@ -159,8 +161,8 @@ process_failure() {
     local id=${targets[$index]%%\[*} reason=CRASH history=$cache/history/$f.failed
     if (( rc == 124 || rc == 137 )); then reason=TIMEOUT; fi
     printf '[native] %s %s (exit %s)\n' "$reason" "$id" "$rc"
-    printf '{"name":"%s","label":"native","status":"fail","iterations":0,"ns":0,"message":"%s"}\n' "$id" "$reason" >"$tmp/$index.native.jsonl"
-    printf '{"type":"summary","label":"native","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":1,"iterations":0,"assertions":0,"seed":%s}\n' "$f" "$seed_value" >>"$tmp/$index.native.jsonl"
+    printf '{"name":"%s","backend":"native","status":"fail","iterations":0,"ns":0,"message":"%s"}\n' "$id" "$reason" >"$tmp/$index.native.jsonl"
+    printf '{"type":"summary","backend":"native","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":1,"iterations":0,"assertions":0,"seed":%s,"scope":"filtered","selected":1,"executed":1,"stale":0}\n' "$f" "$seed_value" >>"$tmp/$index.native.jsonl"
     if [[ -n $agg_junit ]]; then printf '<testsuite tests="1" failures="1" suite="%s"><testcase name="%s"><failure>%s</failure></testcase></testsuite>\n' "$f" "$id" "$reason" >"$tmp/$index.native.xml"; fi
     printf 'fail %s\n' "$id" >"$tmp/$index.failure"
     apply_history "$history" native "$tmp/$index.failure"

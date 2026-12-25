@@ -186,3 +186,25 @@ for backend in --debug --native; do
     grep -Fq 'use one generated property per test function' "$out/log"
     grep -Fq '1 iterations' "$out/log"
 done
+
+# stdout contains only JSONL, including when tests print other text.
+rc=0
+./goose-test verify tests/feedback/evidence.goose --json - >"$out/events" 2>"$out/human" || rc=$?
+test "$rc" = 1
+test "$(wc -l <"$out/events")" = 12
+grep -Fq 'JSON differs at $["items"][1]["id"]: expected 19, got 17' "$out/human"
+grep -Fq 'JSON differs at $["a"][0]: expected 0, got <missing>' "$out/human"
+grep -Fq 'JSON differs at $["a"]: expected <missing>, got false' "$out/human"
+grep -Fq 'JSON depth exceeds 256' "$out/human"
+if command -v jq >/dev/null; then
+    jq -es '
+        ([.[] | select(.offset==32768 and .check=="equal" and (.message|length)<300
+          and .file=="tests/feedback/evidence.goose" and .line>0 and .actual=="31"
+          and .expected=="32" and .replay[5]=="evidence::test_output[late%20difference]") | .backend] == ["debug","native"])
+        and ([.[] | select(.path=="$[\"items\"][1][\"id\"]" and .actual=="17" and .expected=="19")] | length==2)
+        and ([.[] | select(.scope=="suite" and .executed==5 and .stale==0 and .selected==5)] | length==2)' "$out/events" >/dev/null
+    mapfile -t replay < <(jq -r 'select(.offset==32768 and .backend=="native") | .replay[1:][]' "$out/events")
+    reject "${replay[@]}"
+    grep -Fq 'first difference at byte 32768' "$out/log"
+    grep -Fq 'scope=filtered, selected=1, executed=1, stale=0' "$out/log"
+fi

@@ -5,6 +5,7 @@ fn diagnostic(raw:u8[:])->u8[>..] {
     var i=0;
     let hex="0123456789abcdef";
     while i<raw.len {
+        if result.len>=4096 {format(result,"... (",raw.len-i," bytes omitted)");break;}
         let c=raw[i];
         if c<128 {
             if (c>=32 && c<127) || c==10 || c==9 {result.push(c);i++;continue;}
@@ -30,13 +31,49 @@ fn xml(out:u8[>..]&, text:u8[:]) {
         else if c>=32 || c=='\n' || c=='\t' || c=='\r' {out.push(c);}
     }
 }
-fn report(backend:u8[:],label:u8[:],bad:bool,skipped:bool,pending:bool,ns:i64,msg:u8[:],iterations:i64,jsonl:u8[>..]&,junit:u8[>..]&,want_json:bool,want_xml:bool) {
+fn report(backend:u8[:],suite:u8[:],label:u8[:],evidence:Evidence[:],bad:bool,skipped:bool,pending:bool,ns:i64,msg:u8[:],iterations:i64,jsonl:u8[>..]&,junit:u8[>..]&,want_json:bool,want_xml:bool) {
     if want_json {
         jsonl.append("{\"name\":");json::format_string(jsonl,label);
-        jsonl.append(",\"label\":");json::format_string(jsonl,backend);
+        jsonl.append(",\"backend\":");json::format_string(jsonl,backend);
         jsonl.append(",\"status\":");json::format_string(jsonl,if bad {"fail"} else if skipped {"skip"} else if pending {"pending"} else {"pass"});
         format(jsonl,",\"iterations\":",iterations,",\"ns\":",ns,",\"message\":");
-        json::format_string(jsonl,msg);jsonl.append("}\n");
+        json::format_string(jsonl,msg);
+        if bad {
+            jsonl.append(",\"suite\":");json::format_string(jsonl,suite);
+            for info in evidence {
+                jsonl.append(",\"file\":");json::format_string(jsonl,diagnostic(info.file));
+                format(jsonl,",\"line\":",info.line,",\"check\":");json::format_string(jsonl,info.check);
+                if info.actual.len>0 || info.expected.len>0 {
+                    jsonl.append(",\"actual\":");json::format_string(jsonl,diagnostic(info.actual));
+                    jsonl.append(",\"expected\":");json::format_string(jsonl,diagnostic(info.expected));
+                }
+                if info.path.len>0 {jsonl.append(",\"path\":");json::format_string(jsonl,diagnostic(info.path));}
+                if info.offset>=0 {format(jsonl,",\"offset\":",info.offset);}
+            }
+            jsonl.append(",\"replay\":[\"goose-test\",");
+            var profile:u8[>..]=[];
+            if env("GT_PROJECT_PROFILE",profile) && profile.len>0 {
+                json::format_string(jsonl,label);
+                jsonl.append(",\"--profile\",");json::format_string(jsonl,profile);
+                jsonl.push(',');json::format_string(jsonl,str("--",backend));
+            } else {
+                jsonl.append("\"run\",");json::format_string(jsonl,suite);
+                jsonl.push(',');json::format_string(jsonl,str("--",backend));jsonl.append(",\"--filter\",");
+                json::format_string(jsonl,label);
+            }
+            if find(label,"[seed=")<0 {
+                jsonl.append(",\"--seed\",");json::format_string(jsonl,a[3]);
+                if find(label,"[")<0 && a[4]!="-1" {jsonl.append(",\"--case\",");json::format_string(jsonl,a[4]);}
+            }
+            if enabled("--allow-skipped") {jsonl.append(",\"--allow-skipped\"");}
+            if enabled("--permissive") {jsonl.append(",\"--permissive\"");}
+            if a.len>12 {
+                jsonl.append(",\"--\"");
+                for arg in a[12..] {jsonl.push(','); json::format_string(jsonl,arg);}
+            }
+            jsonl.push(']');
+        }
+        jsonl.append("}\n");
     }
     if want_xml {
         junit.append("<testcase name=\"");xml(junit,label);junit.append("\"");
