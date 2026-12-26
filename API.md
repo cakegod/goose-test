@@ -4,19 +4,33 @@ Run `goose-test --api` for a runnable suite. Use `--api METHOD` for one signatur
 `--api TOPIC` for a family, or `--api all` for every method and its option types.
 Type output includes `Site`, `ProcessOptions` and the enums used by signatures;
 generic signatures list their type parameters and callback contracts.
+
+Test files are only `*.test.goose`. Discovery scans the whole project recursively,
+and the project root is the directory that holds `goose-test.conf`, or the current
+directory when there is no config. The namespace of `gems/parse.test.goose` is
+`gems/parse`; the file path relative to the project root with `.test.goose`
+removed. Same basenames in different folders are allowed; a dot in the name stem
+is rejected. Every top-level `fn name(t: Test&)` in a test file is a test: there
+is no `test_` prefix and there are no annotations. A test file with no test or
+with a helper function fails discovery. Put helpers in plain `.goose` modules
+and import them; plain `.goose` files cannot contain `test_*` functions.
+
 Discovery rejects suite access to runner state fields (`assertions`, `strict`,
 `rows`, ...) and internal functions/types (`gt_record`, `Row`, `Outcome`, ...)
 as a guard against accidental strict-mode bypass; Goose has no private fields,
-so this is not a security sandbox.
+so this is not a security sandbox. Test files cannot declare a `namespace` or
+namespaced test functions. Namespace modules cannot be `std`, `os`, `json`,
+`dictionary`, `goose_test_runner` or an imported package name. The `t` handle is
+the only assertion entry; there is no bare `expect`.
+
 The runner discovers modules from suite code. Add `import process;` for child
-processes. [Runner options](README.md) include filtering, replay and approval.
+processes and `import testing;` for assertions. [Runner options](README.md)
+include full-path filtering, replay, reports and approval.
 
 Goose v2026.6 on Linux x86-64 requires Bash and GCC. Use
 `let bytes = embed_file("data/input.txt");` for a literal path relative to
 the declaring module. This embeds bytes at compile time. Use `read_fixture`
-for runtime inputs. Suite module names cannot be `std`, `os`, `json`,
-`dictionary`, `goose_test_runner` or an imported package name. Test suites
-cannot declare a `namespace` or namespaced test functions.
+for runtime inputs.
 
 ## Assertions
 
@@ -24,7 +38,7 @@ cannot declare a `namespace` or namespaced test functions.
 import testing;
 import std;
 
-fn test_values(t: Test&) {
+fn values(t: Test&) {
     t.each([[1, 2], [2, 4]]) { row => t.equal(row[0] * 2, row[1]); };
     t.each(3) { i => t.check(i >= 0 && i < 3); };
     t.compare("item", "it", "prefix") { text, part => starts_with(text, part) };
@@ -60,17 +74,25 @@ everywhere; equal infinities pass approximate checks. JSON ignores
 object order, respects array order, rejects duplicate keys and compares
 number spellings exactly. `contains` and `not_contains` scan collections and
 report the needle and collection; `nonempty` checks any value with `.len`;
-`between` checks inclusive bounds. All four report runtime values and reasons. Byte diagnostics give a zero-based offset, one-based
-line and byte column, and bounded hex previews.
+`between` checks inclusive bounds. All four report runtime values and reasons.
+Byte diagnostics give a zero-based offset, one-based line and byte column, and
+bounded hex previews.
 
 ## Rows and outcomes
 
-Use `each(values)` for a collection or `each(n)` for indices from zero through
-n minus one. Empty inputs fail. A nonempty second argument prefixes each local
-index. Numeric row IDs advance across tables in the same function.
-Use `t.named("label") { ... };` for automatic disambiguation or
-`t.named("label", Key.Id { "stable" }) { ... };` for a unique explicit key.
-An empty explicit key fails. Exit a checked row early with `t.done_row()`.
+Groups are only file paths. `t.describe` and `t.context` are removed. Use the
+namespace path and test function name for grouping.
+
+Row labels have exactly one spelling: `t.it("name") { ... };`. The name must
+be nonempty, cannot be numeric-only or contain newlines or brackets, and must be
+unique within one test function. There is no `t.named`, `Key` or `t.context`
+alias. `t.each(values) { value => ... };` makes table rows with zero-based local
+and global numeric row IDs. A function with direct assertions reports
+`path > test`; a function with `t.it` blocks reports `path > test > it name`.
+Reports show underscores as spaces and always use that one display format.
+Filters and failure history use the raw full path `namespace::test` and raw row
+name: `gems/parse::handles_empty[empty_case]`. There is no short-name selector
+and no `[=display]` selector. `t.done_row()` exits a checked row early.
 
 - `t.count(Count.Assertions, 3)` and `t.count(Count.Cases, 2)` set exact totals.
   If any row is skipped or pending, the `Count.Assertions` expectation is not
@@ -84,10 +106,11 @@ An empty explicit key fails. Exit a checked row early with `t.done_row()`.
   (`t.xfail(reason, site, "equal")`) to require that assertion kind. A matching
   failure marks the test pending and returns from the test immediately, so code
   after the `xfail` block does not run.
-- `t.context(key, value) { ... };` formats the value only on failure.
 
-Use a generic helper throughout the call chain. Forward one typed call site
-to preserve the caller's line. Omitting it reports the helper line.
+Helpers live in plain `.goose` modules and are imported by the test file. Use a
+generic helper throughout the call chain. Forward one typed call site to
+preserve the caller's line; omitting it reports the helper line. A file module
+such as `util/check_name.goose` can define:
 
 ```goose
 fn check_name<T>(t: T&, actual: u8[:], site: Site = Site { src_file(), src_line() }) {
@@ -97,20 +120,23 @@ fn check_name<T>(t: T&, actual: u8[:], site: Site = Site { src_file(), src_line(
 
 ## Generated inputs
 
-Use one generator per function and keep tables separate. Replay with
-`--seed N --case I`. A stale case remains unresolved until it succeeds.
+Use one generator per function and keep tables separate. Replay generated rows
+with `--seed N --case I`. A stale case remains unresolved until it succeeds.
 
-- `t.generated(n) { i, r => ... };` supplies an index and deterministic RNG.
-  Use `_` to ignore either. Assert on every iteration.
-- `property_int_pair(n, a_low, a_high, b_low, b_high)` supplies two integers.
-  `property_bytes(n, alphabet, max_len)` supplies a byte string.
+- `t.each(n, true) { i, r => ... };` supplies an index and deterministic RNG.
+  Use `_` to ignore either. Assert on every iteration. `t.generated` is removed;
+  the exact replacement is `use t.each(n, true) instead of t.generated`.
+  Use `t.each(values) { value => ... };` for ordinary tables and
+  `t.each(n) { i => ... };` for simple indexed rows.
+- `t.property_int_pair(n, a_low, a_high, b_low, b_high)` supplies two integers.
+  `t.property_bytes(n, alphabet, max_len)` supplies a byte string.
 - `t.check_int(low, high) { x => predicate };` checks boundaries. For random
   trials pass `Sample.Random { n }` or `Sample.Random { n, budget }` third.
   Use `Sample.Monotone { n }` only for a predicate that changes from true
   to false once. It uses binary search. Integer bounds are inclusive.
 - `check_int_pair`, `check_bytes` and `check_shrink` take a trailing boolean
   predicate. A custom shrinker returns the next candidate and a continue flag.
-  See [tested examples](tests/feedback/properties.goose).
+  See [tested examples](tests/feedback/properties.test.goose).
 
 ## Files and inputs
 
@@ -138,9 +164,9 @@ with `t.temp_dir("a/b", Scratch.At { root })`. Copy a fixture with
 import testing;
 import process;
 
-fn test_command(t: Test&) {
+fn command(t: Test&) {
     let _, out, err = t.command(["/bin/echo", "ok"]);
-    t.bytes_equal(out, "ok\n");
+    t.bytes_equal(out, "ok\\n");
     t.equal(err.len, 0);
     t.command(["/bin/sh", "-c", "echo bad >&2; exit 1"], ProcessOptions {}, Exit.Reject { "bad" });
 }
