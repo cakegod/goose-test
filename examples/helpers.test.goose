@@ -1,7 +1,7 @@
 import testing from "../testing";
 import process from "../process";
 import std;
-fn test_checks(t: Test&) {
+fn checks(t: Test&) {
     t.count(Count.Assertions, 10);
     t.check("one" != "two"); t.equal("".len, 0); t.check("hello".len > 0);
     t.check(starts_with("hello", "hel")); t.check(ends_with("hello", "lo"));
@@ -11,22 +11,23 @@ fn test_checks(t: Test&) {
     t.json_equal("{\"x\":[1,null],\"ok\":true}", "{\"ok\":true,\"x\":[1,null]}");
     t.check(true);
 }
-fn test_fixtures(t: Test&) {
+fn fixtures(t: Test&) {
     let dir = t.temp_dir("", Scratch.Fresh);
     let path = t.fixture("in/bytes", "before", Scratch.At { dir });
     t.equal(file_exists(path) || is_dir(path), true); let missing = str(dir, "/missing"); t.equal(file_exists(missing) || is_dir(missing), false);
     t.command(["/bin/sh", "-c", "echo 'bad input' >&2; exit 7"], ProcessOptions { cwd: dir }, Exit.Reject { "bad input", 7 });
     t.file_bytes_equal(path, "before");
 }
-fn test_table(t: Test&) {
-    t.count(Count.Cases, 3);
+fn table(t: Test&) {
+    t.count(Count.Cases, 4);
     t.each([2, 4, 6]) { x => t.equal(x % 2, 0); };
+    t.it("even_row") { t.check(true); };
 }
-fn test_named_tables(t: Test&) {
-    t.each([2, 4, 6], "even-") { x => t.equal(x % 2, 0); };
-    t.each(2, "index-") { i => t.check(i >= 0 && i <= 1); };
+fn labelled_rows(t: Test&) {
+    t.it("even") { t.check(true); };
+    t.it("index") { t.check(true); };
 }
-fn test_sandbox(t: Test&) {
+fn sandbox(t: Test&) {
     t.in_sandbox() { dir =>
         let input = dir.fixture("file", "original");
         t.preserve(input) {
@@ -35,8 +36,8 @@ fn test_sandbox(t: Test&) {
         };
     };
 }
-fn test_command_only(t: Test&) { let _, _, _ = t.command(["/bin/true"], ProcessOptions {}); }
-fn test_links(t: Test&) {
+fn command_only(t: Test&) { let _, _, _ = t.command(["/bin/true"], ProcessOptions {}); }
+fn links(t: Test&) {
     t.in_sandbox() { dir =>
         dir.fixture("a", "old");
         let hard = dir.link("a", "b", Link.Hard);

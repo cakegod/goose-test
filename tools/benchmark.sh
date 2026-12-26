@@ -19,14 +19,14 @@ build_dir() {
     hash=$(printf '%s' "$suite/$backend" | sha256sum)
     printf '.cache/goose/gt-%s' "${hash%% *}"
 }
-suite=tests/feedback/counts.goose
+suite=tests/feedback/counts.test.goose
 rm -rf "$(build_dir "$suite" parallel)"
 measure "cold native build+run" ./goose-test run "$suite" --native --jobs 2 --quiet
 measure "warm native run 1" ./goose-test run "$suite" --native --jobs 2 --quiet
 measure "warm native run 2" ./goose-test run "$suite" --native --jobs 2 --quiet
 measure "warm native run 3" ./goose-test run "$suite" --native --jobs 2 --quiet
-./goose-test run bench/rows.goose --native --jobs 4 --quiet >/dev/null
-measure "4 rows, 1 function --jobs 4" ./goose-test run bench/rows.goose --native --jobs 4 --quiet
-./goose-test run bench/split.goose --native --jobs 4 --quiet >/dev/null
-measure "4 functions, --jobs 4" ./goose-test run bench/split.goose --native --jobs 4 --quiet
-measure "4 functions, --jobs 1" ./goose-test run bench/split.goose --native --jobs 1 --quiet
+./goose-test run bench/rows.test.goose --native --jobs 4 --quiet >/dev/null
+measure "4 rows, 1 function --jobs 4" ./goose-test run bench/rows.test.goose --native --jobs 4 --quiet
+./goose-test run bench/split.test.goose --native --jobs 4 --quiet >/dev/null
+measure "4 functions, --jobs 4" ./goose-test run bench/split.test.goose --native --jobs 4 --quiet
+measure "4 functions, --jobs 1" ./goose-test run bench/split.test.goose --native --jobs 1 --quiet

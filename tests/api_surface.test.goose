@@ -1,6 +1,6 @@
 import testing;
 // Concrete call sites for public API methods checked by tests/names.sh.
-fn test_assertions(t: Test&) {
+fn assertions(t: Test&) {
     t.contains([1, 2, 3], 2, "contains reason");
     t.not_contains([1, 2, 3], 4, "excludes reason");
     t.nonempty([1, 2], "nonempty reason");

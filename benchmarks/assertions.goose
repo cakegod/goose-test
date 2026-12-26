@@ -19,7 +19,7 @@ fn main() {
             } else if mode == "assert" {
                 for x in xs { t.check(x != 0); checksum += x; }
             } else {
-                t.generated(xs.len) { i, _ => let x = xs[i]; t.check(x != 0); checksum += x; };
+                t.each(xs.len, true) { i, _ => let x = xs[i]; t.check(x != 0); checksum += x; };
             }
         };
         let elapsed = clock_ns() - start;

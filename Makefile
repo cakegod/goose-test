@@ -3,7 +3,7 @@ setup:
 	tools/goose install
 check:
 	bash tests/names.sh
-	tools/goose format --check discover.goose testing process examples tests benchmarks/agent.goose
+	tools/goose format --check discover.goose testing process examples tests benchmarks
 	tools/goose check discover.goose --offline
 test: check
 	@rc=0; for suite in check portable hostile cache feedback agent review regress_review process_review project_review soundness_review runner_review api_review perf_review c1_review; do \

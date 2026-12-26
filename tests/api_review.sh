@@ -32,6 +32,11 @@ must_grep api_all 'enum Approx { Absolute, Relative, Ulp }'
 must_grep api_all 'check_shrink<Value, Shrink, Accept>'
 must_grep api_all 'Shrink(value) returns (next: Value, more: bool)'
 must_grep api_all 't.check_shrink(input: Value, budget: i64 = 256, shrink: Shrink)'
+must_grep api_all 't.it(name: u8[:]) { ... };'
+must_grep api_all 't.each(n: i64, generated: bool) { i, rng => ... };'
+must_not_grep api_all 't.named'
+must_not_grep api_all 't.generated'
+must_not_grep api_all 't.context'
 expect api_command 0 "$runner" --api command
 must_grep api_command 'struct ProcessOptions {'
 must_grep api_command 'clear_environment: bool = false'
@@ -49,20 +54,20 @@ expect api_unknown 2 "$runner" --api unknown
 
 # M-API-1: new assertions pass with concrete call sites and expose values/reasons.
 mkdir -p tests
-cp "$root/tests/api_surface.goose" tests/api_surface.goose
-expect surface 0 "$runner" run tests/api_surface.goose --native --quiet
-cat >tests/api_fail.goose <<'SUITE'
+cp "$root/tests/api_surface.test.goose" tests/api_surface.test.goose
+expect surface 0 "$runner" run tests/api_surface.test.goose --native --quiet
+cat >tests/api_fail.test.goose <<'SUITE'
 import testing;
-fn test_failures(t: Test&) {
-    t.named("contains") { t.contains([1, 2], 3, "needle reason"); };
-    t.named("not_contains") { t.not_contains([1, 2], 2, "excludes reason"); };
-    t.named("nonempty") { t.nonempty("", "nonempty reason"); };
-    t.named("between") { t.between(11, 0, 10, "between reason"); };
-    t.named("starts_with") { t.starts_with("item", "x", "prefix reason"); };
-    t.named("ends_with") { t.ends_with("item", "x", "suffix reason"); };
+fn failures(t: Test&) {
+    t.it("contains") { t.contains([1, 2], 3, "needle reason"); };
+    t.it("not_contains") { t.not_contains([1, 2], 2, "excludes reason"); };
+    t.it("nonempty") { t.nonempty("", "nonempty reason"); };
+    t.it("between") { t.between(11, 0, 10, "between reason"); };
+    t.it("starts_with") { t.starts_with("item", "x", "prefix reason"); };
+    t.it("ends_with") { t.ends_with("item", "x", "suffix reason"); };
 }
 SUITE
-expect failures 1 "$runner" run tests/api_fail.goose --native --quiet
+expect failures 1 "$runner" run tests/api_fail.test.goose --native --quiet
 must_grep failures 'expected to contain 3 in [1, 2] [needle reason]'
 must_grep failures 'expected not to contain 2 in [1, 2] [excludes reason]'
 must_grep failures 'expected nonempty value [nonempty reason]'

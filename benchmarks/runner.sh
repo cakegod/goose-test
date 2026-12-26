@@ -33,26 +33,26 @@ build_runner() {
 }
 
 make_scaling() {
-    local n=$1 kind=$2 file="$out/suites/${2}_${1}.goose"
+    local n=$1 kind=$2 file="$out/suites/${2}_${1}.test.goose"
     case $kind in
         named) cat >"$file" <<EOF
 import testing from "../../../../testing";
-fn test_named(t: Test&) { for i in $n { t.named(str(i)) { t.check(true); }; } }
+fn named(t: Test&) { for i in $n { t.it(str("row", i)) { t.check(true); }; } }
 EOF
             ;;
         indexed) cat >"$file" <<EOF
 import testing from "../../../../testing";
-fn test_indexed(t: Test&) { t.each($n) { i => t.check(true); }; }
+fn indexed(t: Test&) { t.each($n) { i => t.check(true); }; }
 EOF
             ;;
         generated) cat >"$file" <<EOF
 import testing from "../../../../testing";
-fn test_generated(t: Test&) { t.generated($n) { i, _ => t.check(true); }; }
+fn generated(t: Test&) { t.each($n, true) { i, _ => t.check(true); }; }
 EOF
             ;;
         failed) cat >"$file" <<EOF
 import testing from "../../../../testing";
-fn test_failures(t: Test&) { for i in $n { t.named(str(i)) { t.check(i % 8 != 0); }; } }
+fn failures(t: Test&) { for i in $n { t.it(str("row", i)) { t.check(i % 8 != 0); }; } }
 EOF
             ;;
     esac
@@ -82,7 +82,7 @@ echo "runner scaling (quiet, direct native binary, runs=$runs)"
 for n in 2000 4000 8000; do
     for kind in named indexed generated; do
         make_scaling "$n" "$kind"
-        suite="$outrel/suites/${kind}_${n}.goose"
+        suite="$outrel/suites/${kind}_${n}.test.goose"
         build_runner "$suite" "runner_${kind}_${n}"
         for run in $(seq "$runs"); do
             direct "${kind}_${n}_$run" 0 "$out/runner_${kind}_${n}" run "" 1 -1 1 0 "" "--quiet"
@@ -90,7 +90,7 @@ for n in 2000 4000 8000; do
         grep -q 'failed, 0 skipped' "$out/last.log"
     done
     make_scaling "$n" failed
-    suite="$outrel/suites/failed_${n}.goose"
+    suite="$outrel/suites/failed_${n}.test.goose"
     build_runner "$suite" "runner_failed_${n}"
     record="$out/failed_${n}.record"
     tmp="$out/tmp/failed_${n}"
@@ -109,22 +109,22 @@ done
 
 echo "worker success and crash loads (direct native binary, jobs=2, runs=$runs)"
 generate_workers() {
-    local kind=$1 file="$out/suites/workers_${kind}.goose"
+    local kind=$1 file="$out/suites/workers_${kind}.test.goose"
     {
         echo 'import testing from "../../../../testing";'
         echo 'import std;'
         for i in $(seq 0 255); do
             if [[ $kind == crash ]] && (( i % 4 == 0 )); then
-                echo "fn test_$i(t: Test&) { abort(\"contained\"); }"
+                echo "fn worker_$i(t: Test&) { abort(\"contained\"); }"
             else
-                echo "fn test_$i(t: Test&) { t.generated(1000) { j, _ => t.check(j >= 0); }; }"
+                echo "fn worker_$i(t: Test&) { t.each(1000, true) { j, _ => t.check(j >= 0); }; }"
             fi
         done
     } >"$file"
 }
 for kind in success crash; do
     generate_workers "$kind"
-    suite="$outrel/suites/workers_${kind}.goose"
+    suite="$outrel/suites/workers_${kind}.test.goose"
     build_runner "$suite" "runner_workers_${kind}"
     expected=0
     if [[ $kind == crash ]]; then expected=1; fi
@@ -143,21 +143,21 @@ buildrel=".cache/goose/build-$$"
 builddir="$root/$buildrel"
 trap 'rm -rf "$builddir"' EXIT
 mkdir -p "$builddir"
-cat >"$builddir/sample.goose" <<'EOF'
+cat >"$builddir/sample.test.goose" <<'EOF'
 import testing from "../../../testing";
-fn test_sample(t: Test&) { t.generated(100) { i, _ => t.check(i >= 0); }; }
+fn sample(t: Test&) { t.each(100, true) { i, _ => t.check(i >= 0); }; }
 EOF
-native_gt="$root/.cache/goose/gt-$(printf '%s' "$buildrel/sample.goose/parallel" | sha256sum | cut -d' ' -f1)"
-debug_gt="$root/.cache/goose/gt-$(printf '%s' "$buildrel/sample.goose/serial" | sha256sum | cut -d' ' -f1)"
+native_gt="$root/.cache/goose/gt-$(printf '%s' "$buildrel/sample.test.goose/parallel" | sha256sum | cut -d' ' -f1)"
+debug_gt="$root/.cache/goose/gt-$(printf '%s' "$buildrel/sample.test.goose/serial" | sha256sum | cut -d' ' -f1)"
 for run in $(seq "$runs"); do
     rm -rf "$native_gt" "$debug_gt" .cache/goose/discover-*
-    timeit "build_native_cold_$run" 0 ./goose-test run "$buildrel/sample.goose" --native --quiet
-    timeit "build_native_warm_$run" 0 ./goose-test run "$buildrel/sample.goose" --native --quiet
-    timeit "build_debug_cold_$run" 0 ./goose-test run "$buildrel/sample.goose" --debug --quiet
-    timeit "build_debug_warm_$run" 0 ./goose-test run "$buildrel/sample.goose" --debug --quiet
-    sed -i "s/generated([0-9]*)/generated($((100 + run)))/" "$builddir/sample.goose"
+    timeit "build_native_cold_$run" 0 ./goose-test run "$buildrel/sample.test.goose" --native --quiet
+    timeit "build_native_warm_$run" 0 ./goose-test run "$buildrel/sample.test.goose" --native --quiet
+    timeit "build_debug_cold_$run" 0 ./goose-test run "$buildrel/sample.test.goose" --debug --quiet
+    timeit "build_debug_warm_$run" 0 ./goose-test run "$buildrel/sample.test.goose" --debug --quiet
+    sed -i "s/each([0-9]*, true)/each($((100 + run)), true)/" "$builddir/sample.test.goose"
     for backend in debug native; do
-        timeit "edited_${backend}_$run" 0 ./goose-test run "$buildrel/sample.goose" --filter sample::test_sample "--$backend"
+        timeit "edited_${backend}_$run" 0 ./goose-test run "$buildrel/sample.test.goose" --filter "$buildrel/sample::sample" "--$backend"
         grep -q "assertions=$((100 + run))," "$out/last.log"
     done
 done

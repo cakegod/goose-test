@@ -6,7 +6,7 @@ command -v jq >/dev/null || { echo 'This benchmark requires jq' >&2; exit 2; }
 mkdir -p .cache/goose
 work=$(mktemp -d .cache/goose/score-XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
-cp -- "${1:-$(dirname "$runner")/benchmarks/agent.goose}" "$work/checks.goose"
+cp -- "${1:-$(dirname "$runner")/benchmarks/agent.test.goose}" "$work/checks.test.goose"
 (
 cd "$work"
 cat >good <<'APP'
@@ -27,7 +27,7 @@ start=$(date +%s%3N)
 for app in good bad; do
     export GOOSE_TEST_BINARY_app="$PWD/$app"
     rc=0
-    "$runner" run checks.goose --debug --json - >"$app.jsonl" 2>"$app.log" || rc=$?
+    "$runner" run checks.test.goose --debug --json - >"$app.jsonl" 2>"$app.log" || rc=$?
     if [[ $app == good && $rc != 0 || $app == bad && $rc != 1 ]]; then
         cat "$app.log" >&2; echo "unexpected $app exit $rc" >&2; exit 1
     fi
@@ -36,16 +36,16 @@ elapsed=$(( $(date +%s%3N) - start ))
 jq -es 'length==5 and .[-1].passed==4 and .[-1].failed==0' good.jsonl >/dev/null
 jq -es 'length==5 and .[-1].failed==4 and .[-1].stale==0' bad.jsonl >/dev/null
 for pair in items:items_equal invalid:command json:json_equal preserve:preserve; do
-    name="checks::test_${pair%:*}"; method=${pair#*:}
-    jq -e -s --arg name "$name" --arg method "$method" '
-        any(.[]; .name==$name and .check==$method and .status=="fail" and .line>0)' bad.jsonl >/dev/null
-    mapfile -t args < <(jq -r --arg name "$name" 'select(.name==$name) | .replay[1:][]' bad.jsonl)
+    key=${pair%:*}; name="checks::$key"; display="checks > $key"; method=${pair#*:}
+    jq -e -s --arg display "$display" --arg method "$method" '
+        any(.[]; .name==$display and .check==$method and .status=="fail" and .line>0)' bad.jsonl >/dev/null
+    mapfile -t args < <(jq -r --arg display "$display" 'select(.name==$display) | .replay[1:][]' bad.jsonl)
     rc=0
     "$runner" "${args[@]}" --json - >replay 2>log || rc=$?
     [[ $rc == 1 ]]
-    jq -es --arg name "$name" --arg method "$method" '
-        length==2 and .[0].name==$name and .[0].check==$method and .[-1].failed==1' replay >/dev/null
+    jq -es --arg display "$display" --arg method "$method" '
+        length==2 and .[0].name==$display and .[0].check==$method and .[-1].failed==1' replay >/dev/null
 done
 printf 'good=4 detected=4 replayed=4 source_bytes=%s jsonl_bytes=%s pair_ms=%s\n' \
-    "$(wc -c <checks.goose)" "$(cat good.jsonl bad.jsonl | wc -c)" "$elapsed"
+    "$(wc -c <checks.test.goose)" "$(cat good.jsonl bad.jsonl | wc -c)" "$elapsed"
 )
