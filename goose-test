@@ -1,9 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd -P)
+case $0 in
+    */*) here_dir=${0%/*}; [[ -n $here_dir ]] || here_dir=/ ;;
+    *) here_dir=. ;;
+esac
+here=$(cd "$here_dir" && pwd -P)
 compiler=${GOOSE_WRAPPER:-"$here/tools/goose"}
 action=${1:-project}; shift || true
 cache=.cache/goose
+LAST_LINE=
+read_text() {
+    local __file=$1 __data=
+    if [[ -r $__file ]]; then
+        IFS= read -r -d '' __data <"$__file" || true
+        [[ $__data == *$'\n' ]] && __data=${__data%$'\n'}
+    fi
+    printf -v "$2" '%s' "$__data"
+}
+last_line() {
+    LAST_LINE=
+    local line
+    if [[ -r $1 ]]; then
+        while IFS= read -r line || [[ -n $line ]]; do LAST_LINE=$line; done <"$1"
+    fi
+}
+emit_file() {
+    local line
+    while IFS= read -r line || [[ -n $line ]]; do printf '%s\n' "$line"; done <"$1"
+}
 shown_name() { printf '%s' "$1" | sed -e 's/::/ > /g' -e 's/\[/ > /g' -e 's/\]//g' | tr '_' ' '; }
 scanner_snapshot() {
     local compiler_path=$1 compiler_dir=${1%/*}
@@ -11,24 +35,24 @@ scanner_snapshot() {
     {
         printf 'bin=%s\n' "${GOOSE_BIN:-}"
         printf 'compiler=%s\n' "$compiler_path"
-        find "$here/discover.goose" "$here/runner" "$compiler_dir/stdlib" "$compiler_path" -maxdepth 1 \( -type f -o -type l \) -printf '%p|%y|%s|%T@|%C@|%i\n'
+        LC_ALL=C find "$here/discover.goose" "$here/runner" "$compiler_dir/stdlib" "$compiler_path" -maxdepth 1 \( -type f -o -type l \) -printf '%p|%y|%s|%T@|%C@|%i\n'
     } | LC_ALL=C sort
 }
 scanner_path() {
-    [[ -d $cache ]] || mkdir -p "$cache"
-    local compiler_path cached= digest meta="$cache/scanner.meta" check="$cache/scanner.check.$$"
+    [[ -d $cache ]] || LC_ALL=C mkdir -p "$cache"
+    local compiler_path cached= digest meta="$cache/scanner.meta" snap
     if [[ -f $cache/scanner.path && -f $cache/scanner.compiler && -f $meta ]]; then
         IFS= read -r cached <"$cache/scanner.path" || cached=
         IFS= read -r compiler_path <"$cache/scanner.compiler" || compiler_path=
         if [[ -n $cached && -x $cached && -n $compiler_path && -x $compiler_path ]]; then
-            if scanner_snapshot "$compiler_path" >"$check" 2>/dev/null && cmp -s "$check" "$meta"; then
-                rm -f "$check"
+            local saved_meta=
+            read_text "$meta" saved_meta
+            if snap=$(scanner_snapshot "$compiler_path" 2>/dev/null) && [[ $snap == "$saved_meta" ]]; then
                 scanner=$cached
                 return 0
             fi
         fi
     fi
-    rm -f "$check"
     if [[ -z ${compiler_path:-} || ! -x $compiler_path ]]; then
         compiler_path=$("$compiler" compiler-path)
     fi
@@ -42,88 +66,111 @@ scanner_path() {
         flock 9
         [[ ! -x $scanner ]] || exit 0
         if ! "$compiler" build "$here/discover.goose" --offline -o "$cache/scanner.$$" >"$cache/scanner.log" 2>&1; then
-            cat "$cache/scanner.log" >&2; exit 3
+            LC_ALL=C cat "$cache/scanner.log" >&2; exit 3
         fi
-        mv "$cache/scanner.$$" "$scanner"
+        LC_ALL=C mv "$cache/scanner.$$" "$scanner"
       ) 9>"$cache/discover.lock"
     fi
-    scanner_snapshot "$compiler_path" >"$meta.next.$$" && mv "$meta.next.$$" "$meta" || true
-    printf '%s\n' "$scanner" >"$cache/scanner.path.next.$$" && mv "$cache/scanner.path.next.$$" "$cache/scanner.path" || true
-    printf '%s\n' "$compiler_path" >"$cache/scanner.compiler.next.$$" && mv "$cache/scanner.compiler.next.$$" "$cache/scanner.compiler" || true
+    scanner_snapshot "$compiler_path" >"$meta.next.$$" && LC_ALL=C mv "$meta.next.$$" "$meta" || true
+    printf '%s\n' "$scanner" >"$cache/scanner.path.next.$$" && LC_ALL=C mv "$cache/scanner.path.next.$$" "$cache/scanner.path" || true
+    printf '%s\n' "$compiler_path" >"$cache/scanner.compiler.next.$$" && LC_ALL=C mv "$cache/scanner.compiler.next.$$" "$cache/scanner.compiler" || true
 }
 # Build-state cache helpers. A warm run compares cheap file metadata first and
 # hashes input contents only when metadata changed. The per-suite build lock
 # protects all reads and writes of this state.
 state_snapshot() {
-    local backend=$1
+    local backend=$1 compiler_path= scanner_cached=
+    if [[ -r $cache/scanner.compiler ]]; then IFS= read -r compiler_path <"$cache/scanner.compiler" || compiler_path=; fi
+    if [[ -r $cache/scanner.path ]]; then IFS= read -r scanner_cached <"$cache/scanner.path" || scanner_cached=; fi
+    local -a roots=(.)
+    [[ -n $compiler_path ]] && roots+=("$compiler_path" "${compiler_path%/*}/stdlib")
     {
-        printf 'suite=%s\nbackend=%s\nscanner=%s\ncc=%s\ncache=%s\ninput=%s\n' \
-            "$source_file" "$backend" "${scanner:-}" "${GOOSE_CC:-}" "${GOOSE_TEST_CACHE:-1}" "${GOOSE_TEST_CACHE_INPUT:-}"
-        find . \( -path ./.cache -o -path ./.git \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
+        printf 'suite=%s\nbackend=%s\nscanner=%s\ncompiler=%s\nwrapper=%s\ncc=%s\ncache=%s\ninput=%s\n' \
+            "$source_file" "$backend" "$scanner_cached" "$compiler_path" "${GOOSE_WRAPPER:-}" "${GOOSE_CC:-}" "${GOOSE_TEST_CACHE:-1}" "${GOOSE_TEST_CACHE_INPUT:-}"
+        LC_ALL=C find "${roots[@]}" \( -path ./.cache -o -path ./.git \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
         if [[ $suite_dir == .cache || $suite_dir == .cache/* ]]; then
-            find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
+            LC_ALL=C find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
         fi
         if [[ $PWD != "$here" ]]; then
-            find "$here/testing" "$here/process" "$here/runner" "$here/discover.goose" "$here/tools/goose" "$here/tools/cc" \
+            LC_ALL=C find "$here/testing" "$here/process" "$here/runner" "$here/discover.goose" "$here/tools/goose" "$here/tools/cc" \
                 -maxdepth 3 \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n' 2>/dev/null
         fi
     } | LC_ALL=C sort
 }
 state_content() {
+    local compiler_path=
+    if [[ -r $cache/scanner.compiler ]]; then IFS= read -r compiler_path <"$cache/scanner.compiler" || compiler_path=; fi
     {
-        find . \( -path ./.cache -o -path ./.git \) -prune -o -type f -print0
+        LC_ALL=C find . \( -path ./.cache -o -path ./.git \) -prune -o -type f -print0
         if [[ $suite_dir == .cache || $suite_dir == .cache/* ]]; then
-            find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" \) -prune -o -type f -print0
+            LC_ALL=C find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" \) -prune -o -type f -print0
         fi
         if [[ $PWD != "$here" ]]; then
-            find "$here/testing" "$here/process" "$here/runner" "$here/discover.goose" "$here/tools/goose" "$here/tools/cc" \
+            LC_ALL=C find "$here/testing" "$here/process" "$here/runner" "$here/discover.goose" "$here/tools/goose" "$here/tools/cc" \
                 -maxdepth 3 -type f -print0 2>/dev/null
+        fi
+        if [[ -n $compiler_path ]]; then
+            LC_ALL=C find "$compiler_path" "${compiler_path%/*}/stdlib" -type f -print0 2>/dev/null
         fi
     } | LC_ALL=C sort -zu | xargs -0 -r sha256sum | sha256sum
 }
 state_wrap_snapshot() {
     local wrap=$1
     if [[ ! -d $wrap ]]; then return 0; fi
-    find "$wrap" \( -type l -o -type f \) -printf '%P|%y|%l\n' | LC_ALL=C sort
+    LC_ALL=C find "$wrap" \( -type l -o -type f \) -printf '%P|%y|%l\n' | LC_ALL=C sort
 }
 state_invalidate() {
-    rm -f "$GT_BUILD/state.ready" "$GT_BUILD/state.meta" "$GT_BUILD/state.content" "$GT_BUILD/state.wrap" "$GT_BUILD/list.out" "$GT_BUILD/list.err"
+    LC_ALL=C rm -f "$GT_BUILD/state.ready" "$GT_BUILD/state.meta" "$GT_BUILD/state.content" "$GT_BUILD/state.wrap" "$GT_BUILD/list.out" "$GT_BUILD/list.err"
 }
 state_save() {
     local backend=$1
-    state_snapshot "$backend" >"$GT_BUILD/state.meta.next" && mv "$GT_BUILD/state.meta.next" "$GT_BUILD/state.meta" || return 1
-    state_content >"$GT_BUILD/state.content.next" && mv "$GT_BUILD/state.content.next" "$GT_BUILD/state.content" || return 1
-    state_wrap_snapshot "$GT_BUILD/wrap" >"$GT_BUILD/state.wrap.next" && mv "$GT_BUILD/state.wrap.next" "$GT_BUILD/state.wrap" || return 1
+    state_snapshot "$backend" >"$GT_BUILD/state.meta" || return 1
+    state_content >"$GT_BUILD/state.content" || return 1
+    state_wrap_snapshot "$GT_BUILD/wrap" >"$GT_BUILD/state.wrap" || return 1
     : >"$GT_BUILD/state.ready"
+}
+ensure_scratch() {
+    if [[ -z ${scratch:-} ]]; then
+        scratch=$(LC_ALL=C mktemp -d "$cache/test.XXXXXXXX") || exit 1
+    fi
+}
+# Cache the build-key hash for a suite/backend; the hash is a pure function
+# of those two strings, so a valid cached value avoids a sha256sum process.
+compute_build_key() {
+    local backend=$1 keyfile="$cache/keys/$source_file.$backend" key=
+    if [[ -r $keyfile ]]; then IFS= read -r key <"$keyfile" || key=; fi
+    if [[ ! $key =~ ^[0-9a-f]{64}$ || ! -d $cache/gt-$key ]]; then
+        key=$(printf '%s' "$source_file/$backend" | LC_ALL=C sha256sum) || return $?
+        key=${key%% *}
+        LC_ALL=C mkdir -p "${keyfile%/*}" || return $?
+        printf '%s\n' "$key" >"$keyfile" || true
+    fi
+    BUILD_HASH=$key
 }
 # Set state_ok=1 when the cached binary (or list manifest) can be reused.
 state_check() {
-    local backend=$1 wrap_check
+    local backend=$1 meta_now content_now wrap_now saved_meta saved_content saved_wrap
     state_ok=0
-    [[ -f $GT_BUILD/state.ready && -f $GT_BUILD/state.meta && -f $GT_BUILD/state.content ]] || return 0
-    state_snapshot "$backend" >"$GT_BUILD/state.meta.check"
-    if cmp -s "$GT_BUILD/state.meta.check" "$GT_BUILD/state.meta"; then
-        rm -f "$GT_BUILD/state.meta.check"
-    else
-        state_content >"$GT_BUILD/state.content.check"
-        if cmp -s "$GT_BUILD/state.content.check" "$GT_BUILD/state.content"; then
-            mv "$GT_BUILD/state.meta.check" "$GT_BUILD/state.meta" || return 0
-            rm -f "$GT_BUILD/state.content.check"
+    [[ -f $GT_BUILD/state.ready && -f $GT_BUILD/state.meta && -f $GT_BUILD/state.content && -f $GT_BUILD/state.wrap ]] || return 0
+    meta_now=$(state_snapshot "$backend")
+    read_text "$GT_BUILD/state.meta" saved_meta
+    if [[ $meta_now != "$saved_meta" ]]; then
+        content_now=$(state_content)
+        read_text "$GT_BUILD/state.content" saved_content
+        if [[ $content_now == "$saved_content" ]]; then
+            printf '%s\n' "$meta_now" >"$GT_BUILD/state.meta" || return 0
         else
-            rm -f "$GT_BUILD/state.meta.check" "$GT_BUILD/state.content.check"
             return 0
         fi
     fi
     # Stale or missing wrap links are repaired without recompiling when the
     # source content is unchanged.
-    wrap_check="$GT_BUILD/state.wrap.check"
-    state_wrap_snapshot "$GT_BUILD/wrap" >"$wrap_check"
-    if ! cmp -s "$wrap_check" "$GT_BUILD/state.wrap"; then
-        prepare_wrap || { rm -f "$wrap_check"; return 0; }
-        state_wrap_snapshot "$GT_BUILD/wrap" >"$wrap_check"
-        mv "$wrap_check" "$GT_BUILD/state.wrap" || return 0
-    else
-        rm -f "$wrap_check"
+    wrap_now=$(state_wrap_snapshot "$GT_BUILD/wrap")
+    read_text "$GT_BUILD/state.wrap" saved_wrap
+    if [[ $wrap_now != "$saved_wrap" ]]; then
+        prepare_wrap || return 0
+        wrap_now=$(state_wrap_snapshot "$GT_BUILD/wrap")
+        printf '%s\n' "$wrap_now" >"$GT_BUILD/state.wrap" || return 0
     fi
     state_ok=1
 }
@@ -562,25 +609,29 @@ fi
 if [[ $json != - ]]; then validate_report JSON "$json"; fi
 validate_report JUnit "$junit"
 cache=.cache/goose
-[[ -d $cache ]] || mkdir -p "$cache"
-scratch=$(mktemp -d "$cache/test.XXXXXXXX")
+[[ -d $cache ]] || LC_ALL=C mkdir -p "$cache"
+scratch=
 stream=
 if [[ $json == - ]]; then
+    ensure_scratch
     exec 3>&1 1>&2
     stream=$scratch/stdout.jsonl; json=$stream
 fi
 cleanup() {
     local rc=$?
-    if [[ -s $stream ]]; then cat "$stream" >&3; fi
+    if [[ -n ${stream:-} && -s $stream ]]; then LC_ALL=C cat "$stream" >&3; fi
+    if [[ -z ${scratch:-} ]]; then return; fi
     if (( rc != 0 && keep )); then echo "Preserved fixtures: $scratch" >&2; return; fi
-    rm -rf -- "$scratch"
+    LC_ALL=C rm -rf -- "$scratch"
 }
 trap cleanup EXIT
 history="$cache/history/$source_file.failed"
 selection=${GT_REPLAY_INPUT:-$history}
 if [[ -n ${GT_NO_HISTORY:-} ]]; then selection=/dev/null; fi
+if [[ $action == list && $flags != *--rows* ]]; then selection=/dev/null; fi
 if (( failed )) && [[ ! -s $selection ]]; then echo "No recorded failures for $source_file" >&2; exit 2; fi
 if [[ -s $selection ]]; then
+    ensure_scratch
     # Freeze both selections before debug can change the history.
     if (( failed )) && [[ $action == run && ( -z $backend_option || -n ${GT_REPLAY_OWNER:-} ) ]]; then
         awk -v pattern="${filter%%\[*}" -v root="$scratch" '
@@ -610,15 +661,16 @@ export GOOSE_TEST_SOURCE_FILE="$PWD/$source_file"
 export GOOSE_TEST_SOURCE_DIR="${GOOSE_TEST_SOURCE_FILE%/*}"
 export GOOSE_TEST_REPO="${GOOSE_TEST_REPO:-$PWD}"
 if ((approve)); then
+    ensure_scratch
     export GOOSE_TEST_APPROVE_DIR="$PWD/$scratch/proposals" GOOSE_TEST_APPROVE_LOG="$scratch/approvals.log"
-    mkdir "$GOOSE_TEST_APPROVE_DIR"
+    LC_ALL=C mkdir "$GOOSE_TEST_APPROVE_DIR"
 else
     unset GOOSE_TEST_APPROVE_DIR GOOSE_TEST_APPROVE_LOG
 fi
-if ((keep)); then export GOOSE_TEST_KEEP=1 GOOSE_TEST_SCRATCH="$PWD/$scratch"; else unset GOOSE_TEST_KEEP GOOSE_TEST_SCRATCH || true; fi
+if ((keep)); then ensure_scratch; export GOOSE_TEST_KEEP=1 GOOSE_TEST_SCRATCH="$PWD/$scratch"; else unset GOOSE_TEST_KEEP GOOSE_TEST_SCRATCH || true; fi
 if [[ -n ${GT_PARENT_SCANNER:-} && -x $GT_PARENT_SCANNER ]]; then
     scanner=$GT_PARENT_SCANNER
-elif [[ -z ${GT_NATIVE_ARTIFACT:-} ]]; then scanner_path; fi
+fi
 unset GT_PARENT_SCANNER
 if [[ -n $filter ]]; then
     filter_pattern=${filter%%[*}
@@ -638,15 +690,26 @@ fi
 # Ordinary suites list directly from the scanner index without compiling.
 # Local imports and extern declarations keep the wrapped/compiled path because
 # they need link validation or the wrapper tree.
-if [[ $action == list && $flags != *--rows* ]] && ! grep -Eq '^[[:space:]]*extern[[:space:]]+fn|^[[:space:]]*import[[:space:]].*[[:space:]]from[[:space:]]+"' "$source_file"; then
-    list_pattern=${filter%%[*}
-    list_keys=$("$scanner" --index-lines "$source_file") || exit 3
-    while read -r list_path list_item list_line; do
-        [[ -n $list_item ]] || continue
-        if [[ -n $list_pattern && $list_item != "$list_pattern" ]]; then continue; fi
-        printf '%s (%s:%s)\n' "$list_item" "$list_path" "$list_line"
-    done <<<"$list_keys"
-    exit 0
+if [[ $action == list && $flags != *--rows* ]]; then
+    list_needs_compile=0
+    while IFS= read -r _list_check || [[ -n $_list_check ]]; do
+        if [[ $_list_check =~ ^[[:space:]]*extern[[:space:]]+fn || $_list_check =~ ^[[:space:]]*import[[:space:]].*[[:space:]]from[[:space:]]+\" ]]; then
+            list_needs_compile=1
+            break
+        fi
+    done <"$source_file"
+    unset _list_check
+    if (( ! list_needs_compile )); then
+        [[ -n ${scanner:-} ]] || scanner_path
+        list_pattern=${filter%%[*}
+        list_keys=$("$scanner" --index-lines "$source_file") || exit 3
+        while read -r list_path list_item list_line; do
+            [[ -n $list_item ]] || continue
+            if [[ -n $list_pattern && $list_item != "$list_pattern" ]]; then continue; fi
+            printf '%s (%s:%s)\n' "$list_item" "$list_path" "$list_line"
+        done <<<"$list_keys"
+        exit 0
+    fi
 fi
 run_completed=0
 prepare_wrap() {
@@ -739,7 +802,7 @@ recover_crash() {
         rc=0
         GOOSE_TEST_CRASH_RECOVERY=1 GT_NO_HISTORY=1 "$0" "${cargs[@]}" >"$child_log" 2>&1 || rc=$?
         child_summary=
-        if [[ -s $child_json ]]; then child_summary=$(tail -n1 "$child_json" 2>/dev/null || true); fi
+        if [[ -s $child_json ]]; then last_line "$child_json"; child_summary=${LAST_LINE:-}; fi
         if [[ $child_summary != '{"type":"summary"'* ]]; then
             total_fail=$((total_fail + 1)); total_functions=$((total_functions + 1))
             local shown
@@ -813,9 +876,25 @@ run() {
     if [[ $action == verify || -n ${GOOSE_TEST_LABEL_OVERRIDE:-} ]]; then run_flags+=" --tagged "; fi
     if [[ -n ${GOOSE_TEST_LABEL_OVERRIDE:-} ]]; then run_flags+=" --aggregate "; fi
     if [[ -n ${GT_SUMMARY_ONLY:-} ]]; then run_flags+=" --summary-only "; fi
-    if ((approve)); then rm -f "$scratch/approvals.log"; fi
+    if [[ $action == list && $flags != *--rows* && $backend == serial && -z $filter && -z ${GT_NATIVE_ARTIFACT:-} ]]; then
+        compute_build_key serial || return $?
+        export GT_BUILD="$PWD/$cache/gt-$BUILD_HASH"
+        if [[ -d $GT_BUILD ]]; then
+            exec 8>"$GT_BUILD/build.lock" || return $?
+            LC_ALL=C flock 8 || return $?
+            state_check serial
+            if (( state_ok )) && [[ -f $GT_BUILD/list.out ]]; then
+                emit_file "$GT_BUILD/list.out"
+                exec 8>&-
+                return 0
+            fi
+            exec 8>&-
+        fi
+    fi
+    ensure_scratch
+    if ((approve)); then LC_ALL=C rm -f "$scratch/approvals.log"; fi
     export GOOSE_TEST_TMP="$PWD/$scratch/$backend"
-    mkdir "$GOOSE_TEST_TMP" || return $?
+    LC_ALL=C mkdir "$GOOSE_TEST_TMP" || return $?
     local record=$scratch/$backend.record
     local previous="$scratch/previous"
     if (( failed )) && [[ ! -s $previous ]]; then
@@ -828,13 +907,11 @@ run() {
         [[ $action == run && $backend == parallel && $jobs == 1 ]] || return 2
         cmd=("$GT_NATIVE_ARTIFACT")
     else
-        local hash
-        hash=$(printf '%s' "$source_file/$backend" | sha256sum) || return $?
-        export GT_BUILD="$PWD/$cache/gt-${hash%% *}"
+        compute_build_key "$backend" || return $?
+        export GT_BUILD="$PWD/$cache/gt-$BUILD_HASH"
         [[ -d $GT_BUILD ]] || mkdir -p "$GT_BUILD" || return $?
         exec 8>"$GT_BUILD/build.lock" || return $?
-        flock 8 || return $?
-        ln -sfnT "$here" "$GT_BUILD/framework" || return $?
+        LC_ALL=C flock 8 || return $?
         local use_cache=0 cache_ok=0
         if [[ $action != check ]]; then
             if [[ $backend == parallel ]]; then
@@ -848,7 +925,7 @@ run() {
                 use_cache=1
                 state_check serial
                 if (( state_ok )) && [[ -f $GT_BUILD/list.out ]]; then
-                    cat "$GT_BUILD/list.out"
+                    emit_file "$GT_BUILD/list.out"
                     exec 8>&-
                     return 0
                 fi
@@ -859,12 +936,14 @@ run() {
                 state_invalidate
                 if [[ $backend == serial ]]; then list_cache=1; fi
             fi
+            [[ -n ${scanner:-} ]] || scanner_path
+            ln -sfnT "$here" "$GT_BUILD/framework" || return $?
             if ! "$scanner" "$source_file" "$module" "../../../$suite_dir" "$backend" "$GT_BUILD/main.goose"; then
                 emit_early_report 3 "suite failed before running (exit 3)"
                 exec 8>&-
                 return 3
             fi
-            if grep -q '^import goose_test_suite from' "$GT_BUILD/main.goose"; then
+            if LC_ALL=C grep -q '^import goose_test_suite from' "$GT_BUILD/main.goose"; then
                 local wrap_rc=0
                 prepare_wrap || wrap_rc=$?
                 if (( wrap_rc != 0 )); then
@@ -878,13 +957,13 @@ run() {
             if [[ $action == check ]]; then
                 if [[ $backend == serial ]]; then
                     if ! "$compiler" check "$GT_BUILD/main.goose" --offline >"$scratch/compile.log" 2>&1; then
-                        cat "$scratch/compile.log" >&2
+                        LC_ALL=C cat "$scratch/compile.log" >&2
                         echo "Compile check failed: $source_file (debug)" >&2
                         exec 8>&-; return 3
                     fi
                 else
                     if ! "$compiler" build "${cc[@]}" "$GT_BUILD/main.goose" --offline -o "$scratch/check-native" >"$scratch/compile.log" 2>&1; then
-                        cat "$scratch/compile.log" >&2
+                        LC_ALL=C cat "$scratch/compile.log" >&2
                         echo "Native compile/link failed: $source_file (native)" >&2
                         exec 8>&-; return 3
                     fi
@@ -894,13 +973,13 @@ run() {
                 cmd=("$compiler" run "$GT_BUILD/main.goose" --offline --debug --)
             else
                 if ! "$compiler" build "${cc[@]}" "$GT_BUILD/main.goose" --offline -o "$scratch/tests" >"$scratch/compile.log" 2>&1; then
-                    cat "$scratch/compile.log" >&2
+                    LC_ALL=C cat "$scratch/compile.log" >&2
                     echo "Native compile/link failed: $source_file (native)" >&2
                     exec 8>&-; emit_early_report 3 "suite failed before running (exit 3)"; return 3
                 fi
-                if [[ -n ${GT_VERBOSE:-} ]]; then cat "$scratch/compile.log" >&2; fi
+                if [[ -n ${GT_VERBOSE:-} ]]; then LC_ALL=C cat "$scratch/compile.log" >&2; fi
                 if (( use_cache )); then
-                    mv -f "$scratch/tests" "$GT_BUILD/tests" || { exec 8>&-; return 1; }
+                    LC_ALL=C mv -f "$scratch/tests" "$GT_BUILD/tests" || { exec 8>&-; return 1; }
                     state_save parallel || { exec 8>&-; return 1; }
                     cmd=("$GT_BUILD/tests")
                 else
@@ -911,9 +990,9 @@ run() {
                         printf '%s\n' "$GT_BUILD/tests"
                     else
                         local digest target
-                        digest=$(sha256sum "$scratch/tests") || { exec 8>&-; return $?; }
+                        digest=$(LC_ALL=C sha256sum "$scratch/tests") || { exec 8>&-; return $?; }
                         target="$GT_BUILD/tests-${digest%% *}"
-                        mv -f "$scratch/tests" "$target" || { exec 8>&-; return $?; }
+                        LC_ALL=C mv -f "$scratch/tests" "$target" || { exec 8>&-; return $?; }
                         printf '%s\n' "$target"
                     fi
                     exec 8>&-; return 0
@@ -929,31 +1008,32 @@ run() {
         export GT_DURATIONS_PATH="$GT_BUILD/times"
     fi
     if [[ -z ${GT_NATIVE_ARTIFACT:-} && -z ${GT_NO_HISTORY:-} && ( $action == run || $action == verify ) ]]; then
-        [[ -d ${history%/*} ]] || mkdir -p "${history%/*}" || return $?
+        [[ -d ${history%/*} ]] || LC_ALL=C mkdir -p "${history%/*}" || return $?
         exec 9>"$history.lock" || return $?
-        flock 9 || return $?
+        LC_ALL=C flock 9 || return $?
         history_locked=1
         if [[ -z $filter && $selected == -1 && $failed == 0 && $seed_explicit == 0 && $flags != *--fail-fast* ]]; then prune_before=1; fi
         export GT_HISTORY_PATH="$history" GT_HISTORY_OWNER="$GT_LABEL" GT_HISTORY_PRUNE="$prune_before"
         runner_history=1
     fi
-    export GOOSE_TEST_END_MS=$(( $(date +%s%3N) + deadline*1000 - 100 ))
+    local _now=${EPOCHREALTIME}
+    export GOOSE_TEST_END_MS=$(( 10#${_now%.*} * 1000 + 10#${_now#*.} / 1000 + deadline*1000 - 100 ))
     if (( list_cache )); then
         timeout -k 2 "$deadline" "${cmd[@]}" "${args[@]}" 8>&- 9>&- >"$scratch/list.capture" || rc=$?
         if (( rc == 0 )); then
-            cp "$scratch/list.capture" "$GT_BUILD/list.out" && state_save serial || true
+            LC_ALL=C cp "$scratch/list.capture" "$GT_BUILD/list.out" && state_save serial || true
         fi
-        cat "$scratch/list.capture"
+        emit_file "$scratch/list.capture"
     elif [[ $action == list && $flags == *--rows* ]]; then
         local list_err=$scratch/list.err
         timeout -k 2 "$deadline" "${cmd[@]}" "${args[@]}" 8>&- 9>&- >"$scratch/list.out" 2>"$list_err" || rc=$?
-        if (( rc != 0 )) && grep -Fq 'goose runtime error: no rows matched' "$list_err"; then
+        if (( rc != 0 )) && LC_ALL=C grep -Fq 'goose runtime error: no rows matched' "$list_err"; then
             echo "goose-test: no rows matched for $source_file" >&2
             exec 8>&- || true
             unset GT_DURATIONS_PATH GT_HISTORY_PATH GT_HISTORY_OWNER GT_HISTORY_PRUNE
             return 2
         fi
-        if [[ -s $list_err ]]; then cat "$list_err" >&2; fi
+        if [[ -s $list_err ]]; then LC_ALL=C cat "$list_err" >&2; fi
     else
         timeout -k 2 "$deadline" "${cmd[@]}" "${args[@]}" 8>&- 9>&- || rc=$?
     fi
@@ -974,17 +1054,21 @@ run() {
         return "$rc"
     fi
     if [[ $action == list && $flags == *--rows* ]]; then
-        if (( rc == 0 )); then cat "$scratch/$backend.record.rows" || return $?; fi
+        if (( rc == 0 )); then emit_file "$scratch/$backend.record.rows" || return $?; fi
         return "$rc"
     fi
-    if [[ $action != list && -z ${GOOSE_TEST_CRASH_RECOVERY:-} && -z ${GT_NATIVE_ARTIFACT:-} && ( $action == run || $action == verify ) ]]         && [[ ! -s $record || $(tail -n1 "$record" 2>/dev/null) != "complete $rc" ]]; then
-        local recovered_rc=0
-        recover_crash "$backend" || recovered_rc=$?
-        rc=$recovered_rc
-        recovered=1
+    if [[ $action != list && -z ${GOOSE_TEST_CRASH_RECOVERY:-} && -z ${GT_NATIVE_ARTIFACT:-} && ( $action == run || $action == verify ) ]]; then
+        last_line "$record"
+        if [[ ! -s $record || $LAST_LINE != "complete $rc" ]]; then
+            local recovered_rc=0
+            recover_crash "$backend" || recovered_rc=$?
+            rc=$recovered_rc
+            recovered=1
+        fi
     fi
     if [[ $action != list ]]; then
-        if [[ ! -s $record || $(tail -n1 "$record") != "complete $rc" ]]; then
+        last_line "$record"
+        if [[ ! -s $record || $LAST_LINE != "complete $rc" ]]; then
             if [[ -n ${GOOSE_TEST_CRASH_RECOVERY:-} ]]; then exec 8>&- || true; return "$rc"; fi
             echo "Suite exited without completing: $source_file ($backend)" >&2
             emit_early_report 1 "suite failed before running (exit 1)"
@@ -998,9 +1082,9 @@ run() {
             ) 9>"$cache/history/$source_file.approved.lock" || return $?
         fi
         local prune=0
-        if [[ -z $filter && $selected == -1 && $failed == 0 && $seed_explicit == 0 && $flags != *--fail-fast* && $(tail -n1 "$record") == complete* ]]; then prune=1; fi
+        if [[ -z $filter && $selected == -1 && $failed == 0 && $seed_explicit == 0 && $flags != *--fail-fast* && $LAST_LINE == complete* ]]; then prune=1; fi
         if [[ -z ${GT_NO_HISTORY:-} ]]; then
-            if (( runner_history )) && (( ! recovered )) && [[ -s $record && $(tail -n1 "$record") == "complete $rc" ]]; then :; else
+            if (( runner_history )) && (( ! recovered )) && [[ -s $record && $LAST_LINE == "complete $rc" ]]; then :; else
                 apply_history "$history" "$GT_LABEL" "$record" "$prune" || return 1
             fi
         fi
@@ -1012,6 +1096,7 @@ case $action in
   list) if [[ $flags == *--rows* ]]; then run parallel; else run serial; fi;;
   verify)
     debug_rc=0; native_rc=0
+    ensure_scratch
     final_json=$json; final_junit=$junit; verify_dir="$scratch/verify"
     mkdir -p "$verify_dir" || exit $?
     publish_verify() {
