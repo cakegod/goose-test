@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Profile warm single-suite runs and list calls by shell phase and compiled
-# runner phase. Usage: tools/profile.sh [run|rows|list]...
+# runner phase. Usage: tools/profile.sh [run|rows|list|reports]...
 set -euo pipefail
 repo=$PWD
 runner=$repo/goose-test
@@ -118,12 +118,13 @@ profile_command() {
 }
 
 subjects=("$@")
-if (( ${#subjects[@]} == 0 )); then subjects=(run rows list); fi
+if (( ${#subjects[@]} == 0 )); then subjects=(run rows list reports); fi
 for subject in "${subjects[@]}"; do
     case $subject in
         run) profile_command run run bench/split.test.goose --native --jobs 4 --quiet ;;
         rows) profile_command rows run bench/rows.test.goose --native --jobs 4 --quiet ;;
         list) profile_command list list bench/split.test.goose ;;
+        reports) profile_command reports run bench/rows.test.goose --native --jobs 4 --quiet --json "$out/report.jsonl" --junit "$out/report.xml" ;;
         *) echo "unknown profile subject: $subject" >&2; exit 2 ;;
     esac
 done
