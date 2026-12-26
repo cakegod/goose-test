@@ -17,6 +17,10 @@ fn load_prior(retry:bool)->u8[>..] {
     return prior;
 }
 let prior=load_prior(retry_mode);
+var gt_prof:u8[>..]=[];
+var gt_prof_path:u8[>..]=[];
+let gt_prof_on=env("GOOSE_TEST_PROFILE_FILE",gt_prof_path) && gt_prof_path.len>0;
+fn gt_prof_mark(name:u8[:],start:i64) {if gt_prof_on {format(gt_prof,"runner.",name,"=",clock_ns()-start,"\n");}}
 struct Options {timed:bool,retry:bool,seed:i64,selected:i64,fast:bool,strict:bool,allow_skipped:bool,collect:bool,label:u8[],history:u8[]}
 struct Result {id:i64,failed:bool,skipped:bool,pending:bool=false,partial:bool=false,unmatched:bool=false,cases:i64=0,assertions:i64=0,ns:i64=0,message:u8[]=[],rows:Row[]=[],evidence:Evidence[]=[],verified:RetryCase[]=[],snapshots:SnapshotCandidate[]=[]}
 fn run_one(id:i64,opts:Options&) -> Result {
@@ -77,6 +81,7 @@ fn key(id:i64)->const u8[:] {
 fn enabled(flag:u8[:])->bool {return find(str(" ",a[11]," "),str(" ",flag," "))>=0;}
 fn ::main(){goose_test_runner::start_suite();}
 fn start_suite(){
+    let gt_total_start=clock_ns();
 
     if direct && raw.len>1 {
         let machine=raw.len==4 && raw[2]=="--format" && raw[3]=="json";
@@ -119,9 +124,11 @@ fn start_suite(){
     var results:Result[>..]=[];
     var pending=copy(ids);
     let jobs=number(a[5]);
-    let path=str(a[8],".durations");
+    var durations_path:u8[>..]=[];
+    let path=if env("GT_DURATIONS_PATH",durations_path) && durations_path.len>0 {copy(durations_path)} else {str(a[8],".durations")};
     var durations=[0;total_tests];
     var saved:u8[>..]=[];
+    let gt_dur_read=clock_ns();
     if jobs>1 && !enabled("--fail-fast") && read_file(path,saved) {
         for row in split(saved,'\n') {
             let index,time,found=split_once(row,' ');
@@ -131,9 +138,13 @@ fn start_suite(){
         }
         sort(pending) {x,y=> durations[x]>durations[y] || (durations[x]==durations[y] && x<y)};
     }
+    gt_prof_mark("durations_read",gt_dur_read);
     let want_json=a[6].len>0 && !enabled("--summary-only");
     let opts=Options {enabled("--timings") || enabled("--verbose") || want_json || a[7].len>0,retry_mode,number(a[3]),number(a[4]),enabled("--fail-fast"),!enabled("--permissive"),enabled("--allow-skipped"),want_json,if bracket<0 {str("")} else {str(a[2][bracket+1..case_filter])},copy(prior)};
+    gt_prof_mark("setup",gt_total_start);
+    let gt_exec_start=clock_ns();
     schedule(pending,opts,jobs,results);
+    gt_prof_mark("execute",gt_exec_start);
     var order:Result&?[total_tests]=[null;total_tests];
     for result in results {order[result.id] .= result;}
     if rows_mode {
@@ -155,12 +166,15 @@ fn start_suite(){
         if !write_file(str(a[8],".rows"), listed_out) {abort(str(a[8],".rows"));}
         return;
     }
+    let gt_dur_write=clock_ns();
     if jobs>1 && !enabled("--fail-fast") {
         for r in results {durations[r.id]=r.ns;}
         var times:u8[>..]=[];
         for ns,i in durations {format(times,i," ",ns,"\n");}
-        if !write_file_atomic(path,times) {abort("duration history");}
+        if !write_file(path,times) {abort("duration history");}
     }
+    gt_prof_mark("durations_write",gt_dur_write);
+    let gt_report_start=clock_ns();
     var stale=0;var failed=0;var skipped=0;var passed=0;var pending_count=0;var cases_count=0;var assertion_count=0;var approval_count=0;
     var jsonl:u8[>..]=[];var junit:u8[>..]=[];var failures:u8[>..]=[];var approval_paths:u8[>..]=[];
     let approval_id,approval_error=publish_snapshots(ids,order,label,tag,approval_count,approval_paths);
@@ -206,6 +220,7 @@ fn start_suite(){
         else if parent_done {format(failures,"done ",key(id),"\n");}
         for verified in r.verified {format(failures,"done ",key(id),"[seed=",verified.seed,",case=",verified.index,"]\n");}
     }
+    gt_prof_mark("report_assembly",gt_report_start);
     let function_count=results.len;
     let scope=if retry_mode {"failed"} else if a[2].len>0 || opts.selected>=0 {"filtered"} else {"suite"};
     let summary=str(passed," passed, ",failed," failed, ",skipped," skipped; ",cases_count," iterations; functions=",function_count,", assertions=",assertion_count,", pending=",pending_count,", approved=",approval_count,", seed=",opts.seed,", scope=",scope,", selected=",ids.len,", executed=",function_count,", stale=",stale);
@@ -220,10 +235,14 @@ fn start_suite(){
         json::format_string(summary_line,suite_name);
         format(summary_line,",\"passed\":",passed,",\"failed\":",failed,",\"skipped\":",skipped,",\"pending\":",pending_count,",\"approved\":",approval_count,",\"functions\":",function_count,",\"iterations\":",cases_count,",\"assertions\":",assertion_count,",\"seed\":",opts.seed,",\"scope\":\"",scope,"\",\"selected\":",ids.len,",\"executed\":",function_count,",\"stale\":",stale,"}\n");
         jsonl.append(summary_line);
+        let gt_json_write=clock_ns();
         if !write_file(a[6],jsonl) {abort(a[6]);}
+        gt_prof_mark("json_write",gt_json_write);
     }
     var label_xml:u8[>..]=[]; if a[7].len>0 {xml(label_xml,label);}
+    let gt_junit_write=clock_ns();
     if a[7].len>0 && !write_file(a[7],str("<testsuite tests=\"",count,"\" failures=\"",failed,"\" skipped=\"",skipped+pending_count,"\" pending=\"",pending_count,"\" approved=\"",approval_count,"\" functions=\"",function_count,"\" iterations=\"",cases_count,"\" assertions=\"",assertion_count,"\" suite=\"",suite_xml,"\" backend=\"",label_xml,"\">\n",junit,"</testsuite>\n")) {abort(a[7]);}
+    gt_prof_mark("junit_write",gt_junit_write);
     if approval_paths.len>0 {
         var log:u8[>..]=[];
         if env("GOOSE_TEST_APPROVE_LOG",log) && log.len>0 {
@@ -237,6 +256,13 @@ fn start_suite(){
         final_rc=4;
     }
     format(failures,"complete ",final_rc,"\n");
-    if !direct && !write_file_atomic(a[8],failures) {abort(a[8]);}
+    let gt_history_write=clock_ns();
+    if !direct && !gt_update_history(failures) {abort("failure history");}
+    gt_prof_mark("history_write",gt_history_write);
+    let gt_record_write=clock_ns();
+    if !direct && !write_file(a[8],failures) {abort(a[8]);}
+    gt_prof_mark("record_write",gt_record_write);
+    gt_prof_mark("total",gt_total_start);
+    if gt_prof_on {let ignored=write_file(gt_prof_path,gt_prof);}
     if final_rc>0 {exit(final_rc);}
 }

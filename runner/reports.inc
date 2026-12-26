@@ -100,3 +100,107 @@ fn report(backend:u8[:],suite:u8[:],label:u8[:],raw:u8[:],info:Evidence?,bad:boo
         junit.append("</testcase>\n");
     }
 }
+
+// Write through a sibling temporary file and rename it over the target. This
+// is atomic for readers without the fsync cost of write_file_atomic.
+fn gt_store_atomic(path:u8[:], data:u8[:]) -> bool {
+    let tmp=str(path,".next");
+    if !write_file(tmp,data) {return false;}
+    if !rename_file(tmp,path) {
+        if !delete_file(tmp) {}
+        return false;
+    }
+    return true;
+}
+fn gt_history_line_less(text:u8[:], a:i64, b:i64) -> bool {
+    var i=0;
+    loop {
+        let ca=if a+i<text.len && text[a+i]!='\n' {text[a+i]} else {0};
+        let cb=if b+i<text.len && text[b+i]!='\n' {text[b+i]} else {0};
+        if ca!=cb {return ca<cb;}
+        if ca==0 {return false;}
+        i++;
+    }
+}
+fn gt_history_line_equal(text:u8[:], a:i64, b:i64) -> bool {
+    var i=0;
+    loop {
+        let ca=if a+i<text.len && text[a+i]!='\n' {text[a+i]} else {0};
+        let cb=if b+i<text.len && text[b+i]!='\n' {text[b+i]} else {0};
+        if ca!=cb {return false;}
+        if ca==0 {return true;}
+        i++;
+    }
+}
+fn gt_last_space(line:u8[:]) -> i64 {
+    var i=line.len;
+    while i>0 {i--; if line[i]==' ' {return i;}}
+    return -1;
+}
+// Merge this run's failure record into the suite history. The caller holds
+// the per-suite lock (or uses the existing shell path for process artifacts).
+fn gt_update_history(record:u8[:]) -> bool {
+    var path:u8[>..]=[];
+    if !env("GT_HISTORY_PATH",path) || path.len==0 {return true;}
+    var owner:u8[>..]=[];
+    if !env("GT_HISTORY_OWNER",owner) {owner.clear();}
+    var prune_text:u8[>..]=[];
+    let prune=env("GT_HISTORY_PRUNE",prune_text) && prune_text=="1";
+    var seen=dictionary<const u8[:],bool> {};
+    var failed=dictionary<const u8[:],bool> {};
+    var order:(const u8[:])[>..]=[];
+    for line in split(record,'\n') {
+        let fail=starts_with(line,"fail ");
+        if !fail && !starts_with(line,"done ") {continue;}
+        let id=line[5..];
+        if id.len==0 {continue;}
+        if !seen.contains(id) {seen.insert(id,true); order.push(id);}
+        if fail {failed.insert(id,true);}
+        else if failed.contains(id) {let removed=failed.remove(id);}
+    }
+    var all:u8[>..]=[];
+    var old:u8[>..]=[];
+    if file_exists(path) && read_file(path,old) {
+        for line in split(old,'\n') {
+            if line.len==0 {continue;}
+            let sp=gt_last_space(line);
+            if sp>0 {
+                let selector=line[..sp];
+                let old_owner=line[sp+1..];
+                if old_owner==owner {
+                    if prune {continue;}
+                    if seen.contains(selector) {continue;}
+                }
+            }
+            all.append(line); all.push('\n');
+        }
+    }
+    for id in order {
+        if failed.contains(id) {
+            all.append(id); all.push(' '); all.append(owner); all.push('\n');
+        }
+    }
+    var offsets:i64[>..]=[];
+    var i=0;
+    while i<all.len {
+        offsets.push(i);
+        let next=find(all[i..],"\n");
+        if next<0 {break;}
+        i+=next+1;
+    }
+    sort(offsets) {a,b => gt_history_line_less(all,a,b)};
+    var out:u8[>..]=[];
+    var last=-1;
+    for off in offsets {
+        if last>=0 && gt_history_line_equal(all,last,off) {continue;}
+        var end=find(all[off..],"\n");
+        if end<0 {end=all.len-off;}
+        out.append(all[off..off+end]); out.push('\n');
+        last=off;
+    }
+    if file_exists(path) {
+        var current:u8[>..]=[];
+        if read_file(path,current) && current==out {return true;}
+    }
+    return gt_store_atomic(path,out);
+}
