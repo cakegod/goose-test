@@ -280,4 +280,83 @@ fi
 expect interrupt_failed 2 timeout 20 bash -c 'cd "$1" && exec "$2" run tests/wait.test.goose --native --failed --quiet' _ "$waitproj" "$runner"
 must_grep interrupt_failed 'No recorded failures for tests/wait.test.goose'
 
+# 11. Cached build keys are self-healing; stale, malformed or orphaned entries
+# still rebuild into the real content-addressed build directory.
+keyproj=$out/key
+mkdir -p "$keyproj/tests"
+: >"$keyproj/goose-test.conf"
+cat >"$keyproj/tests/key.test.goose" <<'SUITE'
+import testing;
+fn ok(t: Test&) { t.equal(1, 1); }
+SUITE
+expect key_cold 0 bash -c 'cd "$1" && exec "$2" run tests/key.test.goose --native --quiet' _ "$keyproj" "$runner"
+must_grep key_cold '1 passed, 0 failed, 0 skipped'
+keyhash=$(printf '%s' 'tests/key.test.goose/parallel' | sha256sum)
+keyhash=${keyhash%% *}
+keyfile="$keyproj/.cache/goose/keys/tests/key.test.goose.parallel"
+[[ -f $keyfile && $(<"$keyfile") == "$keyhash" ]] || die 'build key cache missing or wrong after cold run'
+printf 'corrupt\n' >"$keyfile"
+expect key_corrupt 0 bash -c 'cd "$1" && exec "$2" run tests/key.test.goose --native --quiet' _ "$keyproj" "$runner"
+must_grep key_corrupt '1 passed, 0 failed, 0 skipped'
+[[ $(<"$keyfile") == "$keyhash" ]] || die 'malformed build key was not repaired'
+printf '%064d\n' 0 >"$keyfile"
+expect key_orphan 0 bash -c 'cd "$1" && exec "$2" run tests/key.test.goose --native --quiet' _ "$keyproj" "$runner"
+must_grep key_orphan '1 passed, 0 failed, 0 skipped'
+[[ $(<"$keyfile") == "$keyhash" ]] || die 'orphaned build key was not repaired'
+rm -rf "$keyproj/.cache/goose/gt-$keyhash"
+expect key_rebuild 0 bash -c 'cd "$1" && exec "$2" run tests/key.test.goose --native --quiet' _ "$keyproj" "$runner"
+must_grep key_rebuild '1 passed, 0 failed, 0 skipped'
+[[ -x "$keyproj/.cache/goose/gt-$keyhash/tests" ]] || die 'missing build directory was not rebuilt'
+
+# 12. Listing after a failed run ignores failure-history replay and matches a
+# fresh listing exactly, for both text and row manifests.
+histlist=$out/histlist
+mkdir -p "$histlist/tests"
+: >"$histlist/goose-test.conf"
+cat >"$histlist/tests/hist.test.goose" <<'SUITE'
+import testing;
+fn bad(t: Test&) {
+    t.check(false, "history failure");
+    t.it("row one") { t.check(true); };
+    t.it("row two") { t.check(true); };
+}
+SUITE
+expect hist_list_fresh 0 bash -c 'cd "$1" && exec "$2" list tests/hist.test.goose' _ "$histlist" "$runner"
+expect hist_rows_fresh 0 bash -c 'cd "$1" && exec "$2" list tests/hist.test.goose --rows' _ "$histlist" "$runner"
+expect hist_fail 1 bash -c 'cd "$1" && exec "$2" run tests/hist.test.goose --native --quiet' _ "$histlist" "$runner"
+expect hist_list 0 bash -c 'cd "$1" && exec "$2" list tests/hist.test.goose' _ "$histlist" "$runner"
+cmp -s "$out/hist_list_fresh.log" "$out/hist_list.log" || die 'list differs after failure history'
+cp "$out/hist_list.log" "$out/hist_list.first"
+expect hist_list_again 0 bash -c 'cd "$1" && exec "$2" list tests/hist.test.goose' _ "$histlist" "$runner"
+cmp -s "$out/hist_list.first" "$out/hist_list_again.log" || die 'warm list differs after failure history'
+expect hist_rows 0 bash -c 'cd "$1" && exec "$2" list tests/hist.test.goose --rows' _ "$histlist" "$runner"
+cmp -s "$out/hist_rows_fresh.log" "$out/hist_rows.log" || die 'row list differs after failure history'
+
+# 13. Deleting state.wrap (and the wrap tree) repairs links silently without
+# recompiling, and a missing state.wrap for an empty wrap does not leak an error.
+wrapst=$out/wrapstate
+mkdir -p "$wrapst/tests/lib"
+: >"$wrapst/goose-test.conf"
+printf 'fn value() -> const u8[:] { return "wrapped"; }\n' >"$wrapst/tests/lib/lib.goose"
+cat >"$wrapst/tests/wrapstate.test.goose" <<'SUITE'
+import testing;
+import lib from "./lib";
+fn wrapped(t: Test&) { t.equal(value(), "wrapped"); }
+SUITE
+expect wrapstate_cold 0 bash -c 'cd "$1" && exec "$2" run tests/wrapstate.test.goose --native --quiet' _ "$wrapst" "$runner"
+must_grep wrapstate_cold '1 passed, 0 failed, 0 skipped'
+wraphash=$(printf '%s' 'tests/wrapstate.test.goose/parallel' | sha256sum)
+wraphash=${wraphash%% *}
+wrapbuild="$wrapst/.cache/goose/gt-$wraphash"
+rm -f "$wrapbuild/state.wrap"
+rm -rf "$wrapbuild/wrap"
+expect wrapstate_repair 0 bash -c 'cd "$1" && exec "$2" run tests/wrapstate.test.goose --native --quiet' _ "$wrapst" "$runner"
+must_grep wrapstate_repair '1 passed, 0 failed, 0 skipped'
+must_not_grep wrapstate_repair 'No such file or directory'
+[[ -f "$wrapbuild/state.wrap" && -L "$wrapbuild/wrap/tests/lib" ]] || die 'wrap state was not repaired'
+rm -f "$wrapbuild/state.wrap"
+expect wrapstate_meta_repair 0 bash -c 'cd "$1" && exec "$2" run tests/wrapstate.test.goose --native --quiet' _ "$wrapst" "$runner"
+must_grep wrapstate_meta_repair '1 passed, 0 failed, 0 skipped'
+must_not_grep wrapstate_meta_repair 'No such file or directory'
+
 echo 'optimization: all checks passed'
