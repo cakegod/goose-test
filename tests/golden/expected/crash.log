@@ -1,0 +1,6 @@
+built .cache/goose/test.TMP/tests
+built .cache/goose/test.TMP/tests
+tests/crash > ok: 0 ns
+PASS tests/crash > ok
+CRASH tests/crash > hard exit (exit 0; suite exited without completing)
+1 passed, 1 failed, 0 skipped; 0 iterations; functions=2, assertions=1, pending=0, approved=0, seed=1, scope=suite, selected=2, executed=2, stale=0

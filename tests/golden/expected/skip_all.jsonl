@@ -1,0 +1,2 @@
+{"name":"tests/verify > skipped","backend":"native","status":"pending","iterations":0,"ns":0,"message":"pending reason"}
+{"type":"summary","backend":"native","suite":"tests/verify.test.goose","passed":0,"failed":0,"skipped":0,"pending":1,"approved":0,"functions":1,"iterations":0,"assertions":0,"seed":1,"scope":"filtered","selected":1,"executed":1,"stale":0}

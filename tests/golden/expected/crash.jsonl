@@ -1,0 +1,3 @@
+{"name":"tests/crash > ok","backend":"native","status":"pass","iterations":0,"ns":0,"message":""}
+{"name":"tests/crash > hard exit","backend":"native","status":"fail","iterations":0,"ns":0,"message":"CRASH (exit 0)"}
+{"type":"summary","backend":"native","suite":"tests/crash.test.goose","passed":1,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":2,"iterations":0,"assertions":1,"seed":1,"scope":"suite","selected":2,"executed":2,"stale":0}

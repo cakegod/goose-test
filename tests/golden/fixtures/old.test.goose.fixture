@@ -1,0 +1,1 @@
+fn old(t: Test&) { t.named("row") { t.check(true); }; }

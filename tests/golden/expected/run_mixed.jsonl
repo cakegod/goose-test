@@ -1,0 +1,6 @@
+{"name":"tests/mixed > mixed > pass row","backend":"native","status":"pass","iterations":1,"ns":0,"message":""}
+{"name":"tests/mixed > mixed > fail row","backend":"native","status":"fail","iterations":1,"ns":0,"message":"tests/mixed.test.goose:5: --seed 1 --case 1: row 'fail row': expected 2, got 1 [golden reason]\n    t.it(\"fail_row\") { t.equal(1, 2, \"golden reason\"); };","suite":"tests/mixed.test.goose","file":"tests/mixed.test.goose","line":5,"check":"equal","actual":"1","expected":"2","replay":["goose-test","run","tests/mixed.test.goose","--native","--filter","tests/mixed::mixed[fail_row]","--seed","1","--allow-skipped","--permissive"]}
+{"name":"tests/mixed > mixed > skip row","backend":"native","status":"skip","iterations":1,"ns":0,"message":"golden skip"}
+{"name":"tests/mixed > mixed > pending row","backend":"native","status":"pending","iterations":1,"ns":0,"message":"golden pending"}
+{"name":"tests/mixed > only skip","backend":"native","status":"skip","iterations":0,"ns":0,"message":"golden all skip"}
+{"type":"summary","backend":"native","suite":"tests/mixed.test.goose","passed":1,"failed":1,"skipped":2,"pending":1,"approved":0,"functions":2,"iterations":4,"assertions":3,"seed":1,"scope":"suite","selected":2,"executed":2,"stale":0}

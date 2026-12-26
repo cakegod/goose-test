@@ -1,0 +1,19 @@
+[debug] tests/verify > plain: 0 ns
+[debug] PASS tests/verify > plain
+[debug] tests/verify > skipped: 0 ns
+[debug] PENDING tests/verify > skipped: pending reason
+[debug] tests/verify > rows > 0: 0 ns
+[debug] PASS tests/verify > rows > 0
+[debug] tests/verify > rows > 1: 0 ns
+[debug] PASS tests/verify > rows > 1
+[debug] 3 passed, 0 failed, 0 skipped; 2 iterations; functions=3, assertions=3, pending=1, approved=0, seed=1, scope=suite, selected=3, executed=3, stale=0
+built .cache/goose/test.TMP/tests
+[native] tests/verify > plain: 0 ns
+[native] PASS tests/verify > plain
+[native] tests/verify > skipped: 0 ns
+[native] PENDING tests/verify > skipped: pending reason
+[native] tests/verify > rows > 0: 0 ns
+[native] PASS tests/verify > rows > 0
+[native] tests/verify > rows > 1: 0 ns
+[native] PASS tests/verify > rows > 1
+[native] 3 passed, 0 failed, 0 skipped; 2 iterations; functions=3, assertions=3, pending=1, approved=0, seed=1, scope=suite, selected=3, executed=3, stale=0

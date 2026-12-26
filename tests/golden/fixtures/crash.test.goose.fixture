@@ -1,0 +1,4 @@
+import os;
+import testing;
+fn ok(t: Test&) { t.check(true); }
+fn hard_exit(t: Test&) { exit(0); }

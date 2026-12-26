@@ -1,0 +1,4 @@
+<testsuite tests="1" failures="1" skipped="0" pending="0" approved="0" functions="1" iterations="1" assertions="2" suite="tests/mixed.test.goose" backend="native">
+<testcase name="tests/mixed &gt; mixed &gt; fail row" classname="native"><failure>tests/mixed.test.goose:5: --seed 1 --case 1: row 'fail row': expected 2, got 1 [golden reason]
+    t.it(&quot;fail_row&quot;) { t.equal(1, 2, &quot;golden reason&quot;); };</failure></testcase>
+</testsuite>

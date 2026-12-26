@@ -1,0 +1,1 @@
+goose runtime error: tests/helper.test.goose:2: helper helper is not allowed in a .test.goose file; move it to a .goose module and import it; every top-level fn must be fn helper(t: Test&) (/workspace/chats/523093b0887d9ecbbaa37563/.cache/goose/standalone/discover.goose:226)

@@ -1,0 +1,4 @@
+<testsuite tests="2" failures="1" skipped="0" pending="0" approved="0" functions="2" iterations="0" assertions="1" suite="tests/crash.test.goose" backend="native">
+<testcase name="tests/crash &gt; ok" classname="native"></testcase>
+<testcase name="tests/crash > hard exit" classname="native"><failure>CRASH (exit 0)</failure></testcase>
+</testsuite>

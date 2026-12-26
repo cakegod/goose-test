@@ -1,0 +1,6 @@
+import testing;
+fn plain(t: Test&) { t.check(true); }
+fn skipped(t: Test&) { t.omit(Omit.Pending, "pending reason"); }
+fn rows(t: Test&) {
+    t.each([1, 2]) { value => t.equal(value + value, value * 2); };
+}

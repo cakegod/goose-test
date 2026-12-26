@@ -1,0 +1,3 @@
+<testsuite tests="1" failures="0" skipped="1" pending="1" approved="0" functions="1" iterations="0" assertions="0" suite="tests/verify.test.goose" backend="native">
+<testcase name="tests/verify &gt; skipped" classname="native"><skipped type="pending" message="pending reason"/></testcase>
+</testsuite>

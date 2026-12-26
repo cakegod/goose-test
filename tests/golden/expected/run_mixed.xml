@@ -1,0 +1,8 @@
+<testsuite tests="5" failures="1" skipped="3" pending="1" approved="0" functions="2" iterations="4" assertions="3" suite="tests/mixed.test.goose" backend="native">
+<testcase name="tests/mixed &gt; mixed &gt; pass row" classname="native"></testcase>
+<testcase name="tests/mixed &gt; mixed &gt; fail row" classname="native"><failure>tests/mixed.test.goose:5: --seed 1 --case 1: row 'fail row': expected 2, got 1 [golden reason]
+    t.it(&quot;fail_row&quot;) { t.equal(1, 2, &quot;golden reason&quot;); };</failure></testcase>
+<testcase name="tests/mixed &gt; mixed &gt; skip row" classname="native"><skipped type="skip" message="golden skip"/></testcase>
+<testcase name="tests/mixed &gt; mixed &gt; pending row" classname="native"><skipped type="pending" message="golden pending"/></testcase>
+<testcase name="tests/mixed &gt; only skip" classname="native"><skipped type="skip" message="golden all skip"/></testcase>
+</testsuite>

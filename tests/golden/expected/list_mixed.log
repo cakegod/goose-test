@@ -1,0 +1,2 @@
+tests/mixed::mixed (tests/mixed.test.goose:2)
+tests/mixed::only_skip (tests/mixed.test.goose:9)

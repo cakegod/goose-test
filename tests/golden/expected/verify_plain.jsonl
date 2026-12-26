@@ -1,0 +1,10 @@
+{"name":"tests/verify > plain","backend":"debug","status":"pass","iterations":0,"ns":0,"message":""}
+{"name":"tests/verify > skipped","backend":"debug","status":"pending","iterations":0,"ns":0,"message":"pending reason"}
+{"name":"tests/verify > rows > 0","backend":"debug","status":"pass","iterations":1,"ns":0,"message":""}
+{"name":"tests/verify > rows > 1","backend":"debug","status":"pass","iterations":1,"ns":0,"message":""}
+{"type":"summary","backend":"debug","suite":"tests/verify.test.goose","passed":3,"failed":0,"skipped":0,"pending":1,"approved":0,"functions":3,"iterations":2,"assertions":3,"seed":1,"scope":"suite","selected":3,"executed":3,"stale":0}
+{"name":"tests/verify > plain","backend":"native","status":"pass","iterations":0,"ns":0,"message":""}
+{"name":"tests/verify > skipped","backend":"native","status":"pending","iterations":0,"ns":0,"message":"pending reason"}
+{"name":"tests/verify > rows > 0","backend":"native","status":"pass","iterations":1,"ns":0,"message":""}
+{"name":"tests/verify > rows > 1","backend":"native","status":"pass","iterations":1,"ns":0,"message":""}
+{"type":"summary","backend":"native","suite":"tests/verify.test.goose","passed":3,"failed":0,"skipped":0,"pending":1,"approved":0,"functions":3,"iterations":2,"assertions":3,"seed":1,"scope":"suite","selected":3,"executed":3,"stale":0}

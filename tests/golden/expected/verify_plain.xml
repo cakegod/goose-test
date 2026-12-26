@@ -1,0 +1,14 @@
+<testsuites>
+<testsuite tests="4" failures="0" skipped="1" pending="1" approved="0" functions="3" iterations="2" assertions="3" suite="tests/verify.test.goose" backend="debug">
+<testcase name="tests/verify &gt; plain" classname="debug"></testcase>
+<testcase name="tests/verify &gt; skipped" classname="debug"><skipped type="pending" message="pending reason"/></testcase>
+<testcase name="tests/verify &gt; rows &gt; 0" classname="debug"></testcase>
+<testcase name="tests/verify &gt; rows &gt; 1" classname="debug"></testcase>
+</testsuite>
+<testsuite tests="4" failures="0" skipped="1" pending="1" approved="0" functions="3" iterations="2" assertions="3" suite="tests/verify.test.goose" backend="native">
+<testcase name="tests/verify &gt; plain" classname="native"></testcase>
+<testcase name="tests/verify &gt; skipped" classname="native"><skipped type="pending" message="pending reason"/></testcase>
+<testcase name="tests/verify &gt; rows &gt; 0" classname="native"></testcase>
+<testcase name="tests/verify &gt; rows &gt; 1" classname="native"></testcase>
+</testsuite>
+</testsuites>

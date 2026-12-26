@@ -1,0 +1,3 @@
+PENDING tests/verify > skipped: pending reason
+0 passed, 0 failed, 0 skipped; 0 iterations; functions=1, assertions=0, pending=1, approved=0, seed=1, scope=filtered, selected=1, executed=1, stale=0
+UNRUN: no passing outcomes (0 skipped, 1 pending); pass --allow-skipped to permit this

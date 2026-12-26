@@ -1,0 +1,6 @@
+FAIL tests/mixed > mixed > fail row: tests/mixed.test.goose:5: --seed 1 --case 1: row 'fail row': expected 2, got 1 [golden reason]
+    t.it("fail_row") { t.equal(1, 2, "golden reason"); };
+SKIP tests/mixed > mixed > skip row: golden skip
+PENDING tests/mixed > mixed > pending row: golden pending
+SKIP tests/mixed > only skip: golden all skip
+1 passed, 1 failed, 2 skipped; 4 iterations; functions=2, assertions=3, pending=1, approved=0, seed=1, scope=suite, selected=2, executed=2, stale=0
