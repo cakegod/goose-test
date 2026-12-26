@@ -10,18 +10,18 @@ expect() {
     "$runner" "$@" >log 2>&1 || rc=$?
     if (( rc != want )); then cat log; echo "expected $want, got $rc for $*" >&2; exit 1; fi
 }
-cat >boundary.goose <<'SUITE'
+cat >boundary.test.goose <<'SUITE'
 import testing;
-fn test_boundary(t: Test&) { t.approx_equal(1.0, 1.5, 0.5); }
-fn test_prefix(t: Test&) {
-    t.named("bytes-short") { t.bytes_equal("a", "ab"); };
-    t.named("bytes-long") { t.bytes_equal("ab", "a"); };
-    t.named("file-short") { t.file_bytes_equal(t.fixture("f", "a"), "ab"); };
-    t.named("file-long") { t.file_bytes_equal(t.fixture("f", "ab"), "a"); };
-    t.named("snapshot-short") { t.snapshot("a", t.fixture("f", "ab")); };
-    t.named("snapshot-long") { t.snapshot("ab", t.fixture("f", "a")); };
+fn boundary(t: Test&) { t.approx_equal(1.0, 1.5, 0.5); }
+fn prefix(t: Test&) {
+    t.it("bytes-short") { t.bytes_equal("a", "ab"); };
+    t.it("bytes-long") { t.bytes_equal("ab", "a"); };
+    t.it("file-short") { t.file_bytes_equal(t.fixture("f", "a"), "ab"); };
+    t.it("file-long") { t.file_bytes_equal(t.fixture("f", "ab"), "a"); };
+    t.it("snapshot-short") { t.snapshot("a", t.fixture("f", "ab")); };
+    t.it("snapshot-long") { t.snapshot("ab", t.fixture("f", "a")); };
 }
 SUITE
-expect 1 verify boundary.goose
+expect 1 verify boundary.test.goose
 test "$(grep -c '1 passed, 6 failed' log)" = 2
 test "$(grep -c 'first difference at byte 1' log)" = 12

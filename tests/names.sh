@@ -13,17 +13,20 @@ while read -r topic methods; do
         process) source=process/process.goose;;
         *) source=testing/$topic.goose;;
     esac
-    diff -u <(tr ' ' '\n' <<<"$methods" | sort) <(public_methods "$source")
-    diff -u <(public_methods "$source") <(./goose-test --api "$topic" | sed -nE 's/^t\.([[:alnum:]_]+)\(.*/\1/p' | sort)
+    topic_methods() {
+        if [[ $source == testing/generate.goose ]]; then public_methods "$source" | grep -vx each; else public_methods "$source"; fi
+    }
+    diff -u <(tr ' ' '\n' <<<"$methods" | sort -u) <(topic_methods | sort -u)
+    diff -u <(topic_methods | sort -u) <(./goose-test --api "$topic" | sed -nE 's/^t\.([[:alnum:]_]+)\(.*/\1/p' | sort -u)
 done <runner/api.inc
 ./goose-test --api command | grep -Fq 'exit: Exit = Exit.Code { 0 }, reason: u8[:] = "") -> i64, u8[>..], u8[>..]'
-test "$(./goose-test --api core | grep -c '^t\.')" = 4
+test "$(./goose-test --api core | grep -c '^t\.')" = 5
 test "$(./goose-test --api json_equal | grep -c '^t\.')" = 1
 ./goose-test --api json_equal | grep -Fxq 't.json_equal(actual: u8[:], expected: u8[:], reason: u8[:] = "")'
 if ./goose-test --api unknown >/dev/null 2>&1; then exit 1; else test "$?" = 2; fi
-diff -u <(cut -d' ' -f2- runner/api.inc | tr ' ' '\n' | sort -u) <(public_methods testing/*.goose process/process.goose)
+diff -u <(cut -d' ' -f2- runner/api.inc | tr ' ' '\n' | sort -u) <(public_methods testing/*.goose process/process.goose | sort -u)
 # Every method should have a concrete call site in a checked suite.
-missing=$(comm -23 <(public_methods testing/*.goose process/process.goose) <(
+missing=$(comm -23 <(public_methods testing/*.goose process/process.goose | sort -u) <(
     grep -rhEo --include='*.goose' '\.[[:alnum:]_]+\(' tests examples |
         sed 's/^\.//;s/($//' | sort -u
 ))

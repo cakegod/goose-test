@@ -21,55 +21,55 @@ must_grep() {
     grep -Fq -- "$2" "$out/$1.log" || { cat "$out/$1.log" >&2; echo "c1_review: $1: missing [$2]" >&2; exit 1; }
 }
 mkdir -p tests
-cat >tests/forge.goose <<'SUITE'
+cat >tests/forge.test.goose <<'SUITE'
 import testing;
-fn test_forge(t: Test&) {
+fn forge(t: Test&) {
     t.assertions = 100;
     t.check(true);
 }
 SUITE
-expect forge_fields 3 "$runner" run tests/forge.goose --native --quiet
+expect forge_fields 3 "$runner" run tests/forge.test.goose --native --quiet
 must_grep forge_fields 'suite may not access runner internals: assertions'
-expect forge_list 3 "$runner" list tests/forge.goose
+expect forge_list 3 "$runner" list tests/forge.test.goose
 must_grep forge_list 'suite may not access runner internals: assertions'
-cat >tests/forge_record.goose <<'SUITE'
+cat >tests/forge_record.test.goose <<'SUITE'
 import testing;
-fn test_forge(t: Test&) {
+fn forge(t: Test&) {
     gt_record(t);
 }
 SUITE
-expect forge_record 3 "$runner" run tests/forge_record.goose --native --quiet
+expect forge_record 3 "$runner" run tests/forge_record.test.goose --native --quiet
 must_grep forge_record 'suite may not access runner internals: gt_record'
-cat >tests/forge_row.goose <<'SUITE'
+cat >tests/forge_row.test.goose <<'SUITE'
 import testing;
-fn test_forge(t: Test&) {
+fn forge(t: Test&) {
     t.rows.push(Row { label: "fake", outcome: Outcome.Pass });
 }
 SUITE
-expect forge_row 3 "$runner" run tests/forge_row.goose --native --quiet
+expect forge_row 3 "$runner" run tests/forge_row.test.goose --native --quiet
 must_grep forge_row 'suite may not access runner internals: rows'
-cat >tests/forge_type.goose <<'SUITE'
+cat >tests/forge_type.test.goose <<'SUITE'
 import testing;
-fn test_forge(t: Test&) {
+fn forge(t: Test&) {
     let fake = Row { name: "fake" };
 }
 SUITE
-expect forge_type 3 "$runner" run tests/forge_type.goose --native --quiet
+expect forge_type 3 "$runner" run tests/forge_type.test.goose --native --quiet
 must_grep forge_type 'suite may not access runner internals: Row'
-cat >tests/seed_ok.goose <<'SUITE'
+cat >tests/seed_ok.test.goose <<'SUITE'
 import testing;
-fn test_seed(t: Test&) {
+fn seed(t: Test&) {
     t.check(t.seed >= 1);
 }
 SUITE
-expect seed_ok 0 "$runner" run tests/seed_ok.goose --native --quiet
+expect seed_ok 0 "$runner" run tests/seed_ok.test.goose --native --quiet
 # Comments and strings that mention internals stay allowed.
-cat >tests/words.goose <<'SUITE'
+cat >tests/words.test.goose <<'SUITE'
 import testing;
-fn test_words(t: Test&) {
+fn words(t: Test&) {
     t.equal("assertions gt_record Row", "assertions gt_record Row", "words");
     // t.assertions = 1; gt_record(t);
 }
 SUITE
-expect words 0 "$runner" run tests/words.goose --native --quiet
+expect words 0 "$runner" run tests/words.test.goose --native --quiet
 echo 'c1_review: all checks passed'
