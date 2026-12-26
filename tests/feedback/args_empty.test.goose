@@ -1,0 +1,6 @@
+import testing from "../../testing";
+// M1: no suite arguments leaks no runner fields.
+fn no_suite_args(t: Test&) {
+    let rest = t.raw_args();
+    t.equal(rest.len, 0);
+}

@@ -1,0 +1,27 @@
+import testing from "../../testing";
+import properties_helpers from "./helpers";
+// M15: deterministic property, generator, boundary, pair, string, byte and custom shrink helpers.
+fn property(t: Test&) {
+    t.each(5, true) { _, r => let n = rand_u64(r); t.equal((n >> 1) << 1, n & ~(1 as u64)); };
+}
+fn property_int_pair(t: Test&) {
+    t.property_int_pair(5, 0, 10, 0, 10) { a, b => t.check(a >= 0 && a <= 10 && b >= 0 && b <= 10); };
+}
+fn property_bytes(t: Test&) {
+    t.property_bytes(4, "ab\n", 3) { s => t.check(s.len <= 3); };
+}
+fn check_int_boundaries(t: Test&) {
+    t.check_int(-2, 3) { n => n >= -2 && n <= 3 };
+}
+fn check_int_range(t: Test&) {
+    t.check_int(0, 20, Sample.Random { 5 }) { n => n >= 0 && n <= 20 };
+}
+fn check_int_pair(t: Test&) {
+    t.check_int_pair(5, 0, 5, 0, 5) { a, b => a >= 0 && b >= 0 };
+}
+fn check_shrink(t: Test&) {
+    t.check_shrink(5, 10, shrink_toward_zero) { n => n >= 0 };
+}
+fn check_bytes(t: Test&) {
+    t.check_bytes("abc") { s => find(s, "!") < 0 };
+}

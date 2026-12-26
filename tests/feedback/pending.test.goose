@@ -1,0 +1,4 @@
+import testing from "../../testing";
+// m7: pending/xfail are separate outcomes, never counted as passed.
+fn pending(t: Test&) { t.omit(Omit.Pending, "not ready"); }
+fn xfail(t: Test&) { t.xfail("known bug") { t.equal("3", "2"); }; }
