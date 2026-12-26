@@ -13,7 +13,7 @@ trap 'rm -rf -- "$out"' EXIT
 failures=0
 normalize_json() { sed -E 's/"ns":[0-9]+/"ns":0/g' "$1"; }
 normalize_log() {
-    sed -E -e 's/\.cache\/goose\/test\.[A-Za-z0-9]+/ .cache\/goose\/test.TMP/g' -e 's/: [0-9]+ ns$/: 0 ns/' "$1" | sed 's/ \.cache/.cache/g'
+    sed -E -e '/^built \.cache\/goose\/test\.[A-Za-z0-9]+\/tests$/d' -e 's/: [0-9]+ ns$/: 0 ns/' -e 's#/[^ ()]*/(standalone|base)/#REPO/#g' "$1"
 }
 check_file() {
     local name=$1 actual=$2

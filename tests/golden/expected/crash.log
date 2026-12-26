@@ -1,5 +1,3 @@
-built .cache/goose/test.TMP/tests
-built .cache/goose/test.TMP/tests
 tests/crash > ok: 0 ns
 PASS tests/crash > ok
 CRASH tests/crash > hard exit (exit 0; suite exited without completing)

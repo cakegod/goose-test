@@ -1,1 +1,1 @@
-goose runtime error: tests/old.test.goose:1: use t.it instead of t.named (/workspace/chats/523093b0887d9ecbbaa37563/.cache/goose/standalone/discover.goose:137)
+goose runtime error: tests/old.test.goose:1: use t.it instead of t.named (REPO/discover.goose:137)
