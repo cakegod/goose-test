@@ -106,9 +106,10 @@ fn start_suite(){
     let bracket=find(a[2],"["); let case_filter=a[2].len-1;
     if bracket>=0 && (!ends_with(a[2],"]") || bracket+2>=a[2].len) {abort("invalid case filter");}
     let pattern=if bracket<0 {a[2]} else {a[2][..bracket]};
+    if bracket>=0 && a[2][bracket+1]=='=' {abort("use [name] instead of [=display]");}
+    if pattern.len>0 && find(pattern,"::")<1 {abort("use full path suite::test instead of a short selector");}
     for i in total_tests {
-        if find(pattern,"::")>=0 {if key(i)!=pattern {continue;}}
-        else if pattern.len>0 && find(key(i),pattern)<0 {continue;}
+        if pattern.len>0 {if key(i)!=pattern {continue;}}
         if retry_mode && find(prior,str("\n",key(i),"\n"))<0 && find(prior,str("\n",key(i),"["))<0 {continue;}
         ids.push(i);
         if a[1]=="list" && !rows_mode {print(name(i));}
@@ -168,15 +169,16 @@ fn start_suite(){
     let backend=label[..];
     fn emit(label:u8[:],bad:bool,skip_row:bool,pending_row:bool,ns:i64,msg:u8[:],iterations:i64,mark_done:bool,evidence:Evidence?,unmatched:bool=false){
         count++;
-        if want_json || a[7].len>0 {report(backend,suite_name,label,evidence,bad,skip_row,pending_row,ns,msg,iterations,jsonl,junit,want_json,a[7].len>0);}
+        let shown=shown_label(label);
+        if want_json || a[7].len>0 {report(backend,suite_name,shown,label,evidence,bad,skip_row,pending_row,ns,msg,iterations,jsonl,junit,want_json,a[7].len>0);}
         if unmatched || (bad && starts_with(msg,"stale selection:")) {stale++;}
         if bad && !unmatched {format(failures,"fail ",label,"\n");}
         else if !skip_row && !pending_row && mark_done {format(failures,"done ",label,"\n");}
-        if timing {print(tag,label,": ",ns," ns");}
-        if bad {failed++; print(tag,"FAIL ",label,": ",msg);}
-        else if skip_row {skipped++;print(tag,"SKIP ",label,": ",msg);}
-        else if pending_row {pending_count++;print(tag,"PENDING ",label,": ",msg);}
-        else {passed++; if !quiet {print(tag,"PASS ",label);}}
+        if timing {print(tag,shown,": ",ns," ns");}
+        if bad {failed++; print(tag,"FAIL ",shown,": ",msg);}
+        else if skip_row {skipped++;print(tag,"SKIP ",shown,": ",msg);}
+        else if pending_row {pending_count++;print(tag,"PENDING ",shown,": ",msg);}
+        else {passed++; if !quiet {print(tag,"PASS ",shown);}}
     }
     for id in ids {
         let r=order[id];

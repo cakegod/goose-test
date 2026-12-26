@@ -49,10 +49,9 @@ collecting != "" {
     if (name == "check_shrink") {
         sub(/\)/, ", shrink: Shrink)", sig)
     }
-    if (orig ~ /<[^>]*Body>/) {
+    if (orig ~ /<[^>]*Body/) {
         arg = ""
-        if (name == "each") arg = "value"
-        if (name == "generated") arg = "i, rng"
+        if (name == "each") arg = (orig ~ /generated: bool/) ? "i, rng" : "value"
         if (name == "property_int_pair") arg = "a, b"
         if (name == "property_bytes") arg = "bytes"
         if (name == "in_sandbox") arg = "dir"
@@ -62,7 +61,9 @@ collecting != "" {
     if (orig ~ /<[^>]*Accept>/) sig = sig " { " (name == "check_int_pair" ? "a, b" : "value") " => predicate };"
     if (name == "check_shrink") notes[name] = "// check_shrink<Value, Shrink, Accept>: Value is the input type; Shrink(value) returns (next: Value, more: bool); Accept(value) returns bool"
     if (name == "require_some") notes[name] = "// require_some<T>: T is the optional value type"
-    signature[name] = "t." name sig
+    line = "t." name sig
+    if (name in signature) signature[name] = signature[name] "\n" line
+    else signature[name] = line
 }
 END {
     for (i = 1; i <= count; i++) {
@@ -87,7 +88,8 @@ END {
             }
         }
         if (name in notes) print notes[name]
-        print signature[name]
+        nlines = split(signature[name], siglines, "\n")
+        for (j = 1; j <= nlines; j++) print siglines[j]
     }
     if (!last) {
         print "Unknown API query. Run goose-test --api for topics." > "/dev/stderr"

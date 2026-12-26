@@ -4,6 +4,7 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 compiler=${GOOSE_WRAPPER:-"$here/tools/goose"}
 action=${1:-project}; shift || true
 cache=.cache/goose
+shown_name() { printf '%s' "$1" | sed -e 's/::/ > /g' -e 's/\[/ > /g' -e 's/\]//g' | tr '_' ' '; }
 scanner_path() {
     [[ -d $cache ]] || mkdir -p "$cache"
     local compiler_path digest
@@ -33,12 +34,12 @@ usage() {
         echo '  --debug|--native|--both --jobs N|auto --suite-jobs N --retries N --timeout SECONDS'
         echo '  --isolation thread|process|suite|serial  (process requires native)'
         echo '  --strict|--permissive --quiet|--verbose --timings --json FILE|- --junit FILE; see README for goose-test.conf'
-        echo 'Usage: goose-test run|build|list|check|verify|verify-many SUITE.goose... [OPTIONS]'
-        echo 'Usage: goose-test regress SUITE.goose --filter suite::test_name --binary NAME GOOD BAD --check METHOD:LINE'
+        echo 'Usage: goose-test run|build|list|check|verify|verify-many SUITE.test.goose... [OPTIONS]'
+        echo 'Usage: goose-test regress SUITE.test.goose --filter path::test --binary NAME GOOD BAD --check METHOD:LINE'
         echo 'Use --api for a runnable example, --api TOPIC or --api METHOD for signatures, COMMAND --help for options and --version for the compiler version.'
         return
     fi
-    echo "Usage: goose-test $cmd SUITE.goose [OPTIONS]"
+    echo "Usage: goose-test $cmd SUITE.test.goose [OPTIONS]"
     case $cmd in
         build) echo 'Build a persistent native test executable and print its path. No options.'; return;;
         check) echo 'Check debug compilation and native linking without running tests. No options.'; return;;
@@ -110,9 +111,16 @@ apply_history() (
     # A complete unfiltered run replaces this backend's history, dropping
     # renamed rows/functions and other stale entries. Filtered runs merge.
     awk -v owner="$owner" -v prune="$prune" '
-        NR==FNR { if ($1=="fail" || $1=="done") seen[$2]=$1; next }
-        NF && ($2!=owner || (!prune && !($1 in seen))) {print}
-        END {for (id in seen) if (seen[id]=="fail") print id,owner}
+        NR==FNR {
+            st=$1; line=$0; sub(/^[^ \t]+[ \t]+/, "", line)
+            if (st=="fail" || st=="done") seen[line]=st
+            next
+        }
+        NF {
+            old_owner=$NF; line=$0; sub(/[ \t][^ \t]*$/, "", line)
+            if (old_owner!=owner || (!prune && !(line in seen))) print
+        }
+        END {for (id in seen) if (seen[id]=="fail") print id, owner}
     ' "$record" "$path" | sort -u >"$next" || exit 1
     mv -- "$next" "$path"
 )
@@ -123,9 +131,9 @@ case $action in
     --api)
         (( $# <= 1 )) || { echo 'usage: goose-test --api [topic|method|all|example]' >&2; exit 2; }
         case ${1:-} in
-            '') cat "$here/examples/core.goose"
+            '') cat "$here/examples/core.test.goose"
                 awk '{printf " %s", $1} END {print " example all"}' "$here/runner/api.inc" | sed 's|^|// --api|';;
-            example) cat "$here/examples/agent.goose";;
+            example) cat "$here/examples/agent.test.goose";;
             *) LC_ALL=C awk -v query="$1" -f "$here/runner/api.awk" "$here/runner/api.inc" "$here"/testing/*.goose "$here/process/process.goose";;
         esac
         exit 0;;
@@ -145,6 +153,16 @@ if [[ $action == verify-many || $action == project ]]; then
     auto_replay=0
     targets=(); suite_count=
     if [[ $action == project ]]; then
+        # Project root: the directory that holds goose-test.conf, or the current
+        # directory when there is no config.
+        root=$PWD; probe=$PWD; git_stop=
+        while [[ $probe != / ]]; do
+            if [[ -f $probe/goose-test.conf ]]; then root=$probe; break; fi
+            [[ -e $probe/.git ]] && { git_stop=1; break; }
+            probe=${probe%/*}
+        done
+        if [[ -z $git_stop && -f /goose-test.conf && $probe == / && $root == "$PWD" ]]; then root=/; fi
+        cd "$root" || exit 2
         source "$here/runner/project.sh"
         project_options "$@"
         set --
@@ -170,7 +188,12 @@ if [[ $action == verify-many || $action == project ]]; then
     done
     if (( retry_previous )); then scope=failed; fi
     for f in "${files[@]}"; do
-      [[ ${f#.cache/goose/} =~ ^([a-zA-Z0-9_-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.goose$ && -f $f ]] || { echo "Invalid suite path: $f" >&2; exit 2; }
+      if [[ $f == *.goose && $f != *.test.goose ]]; then
+        echo "Invalid suite path: $f (test files must end in .test.goose; use ${f%.goose}.test.goose instead)" >&2; exit 2
+      fi
+      fstem=${f##*/}; fstem=${fstem%.test.goose}
+      [[ $fstem != *.* ]] || { echo "Invalid test file name: dot in stem of $f; use a Goose identifier" >&2; exit 2; }
+      [[ $f =~ ^([a-zA-Z0-9_.-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.test\.goose$ && -f $f ]] || { echo "Invalid suite path: $f" >&2; exit 2; }
     done
     canonical() { realpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"; }
     if [[ $agg_json == - ]]; then exec 3>&1 1>&2; fi
@@ -181,6 +204,7 @@ if [[ $action == verify-many || $action == project ]]; then
     validate_report JUnit "$agg_junit"
     if [[ -n $filter_value ]]; then
       pattern=${filter_value%%[*}
+      [[ $pattern == *::* ]] || { echo "goose-test: use full path suite::test instead of a short selector: $filter_value" >&2; exit 2; }
       kept=()
       scanner_path
       for f in "${files[@]}"; do
@@ -188,9 +212,7 @@ if [[ $action == verify-many || $action == project ]]; then
         keys=$("$scanner" --index "$f") || exit 3
         while read -r _ item; do
           [[ -n $item ]] || continue
-          if [[ $pattern == *::* ]]; then [[ $item == "$pattern" ]] && matched=1 || true
-          else [[ $item == *"$pattern"* ]] && matched=1 || true
-          fi
+          [[ $item == "$pattern" ]] && matched=1 || true
           (( matched )) && break
         done <<<"$keys"
         (( matched )) && kept+=("$f")
@@ -223,7 +245,7 @@ if [[ $action == verify-many || $action == project ]]; then
         export GT_NATIVE_ARTIFACT=${artifacts[$f]}
         task=(--filter "${targets[$index]}" --jobs 1)
       fi
-      module=$(basename "$f" .goose); group=${groups[$module]:-}
+      module=${f%.test.goose}; module=${module##*/}; group=${groups[$module]:-}
       if [[ -n $group ]]; then exec 7>"$cache/resource-$group.lock"; flock 7; fi
       if (( retry_previous )); then
         # All backends and attempts see the original selection, even after a pass.
@@ -362,8 +384,15 @@ fi
 (( $# )) || { usage "$action" >&2; exit 2; }
 source_file=$1; shift
 source_file=${source_file#./}
-[[ ${source_file#.cache/goose/} =~ ^([a-zA-Z0-9_-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.goose$ && -f $source_file ]] || { echo "Invalid suite path: $source_file" >&2; exit 2; }
-module=${source_file##*/}; module=${module%.goose}
+if [[ $source_file == *.goose && $source_file != *.test.goose ]]; then
+    echo "Invalid suite path: $source_file (test files must end in .test.goose; use ${source_file%.goose}.test.goose instead)" >&2; exit 2
+fi
+stem=${source_file##*/}; stem=${stem%.test.goose}
+if [[ $stem == *.* ]]; then
+    echo "Invalid test file name: dot in stem of $source_file; use a Goose identifier" >&2; exit 2
+fi
+[[ $source_file =~ ^([a-zA-Z0-9_.-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.test\.goose$ && -f $source_file ]] || { echo "Invalid suite path: $source_file" >&2; exit 2; }
+module=${source_file%.test.goose}
 suite_dir=.
 if [[ $source_file == */* ]]; then suite_dir=${source_file%/*}; fi
 backend_option=; mode=parallel; jobs=1; filter=; seed=1; seed_explicit=0; selected=-1; case_set=0; json=; junit=; failed=0; deadline=300; flags=; keep=0; approve=0
@@ -408,8 +437,12 @@ if ! [[ $jobs =~ ^[1-9][0-9]{0,8}$ ]]; then echo 'Invalid value for --jobs' >&2;
 if ! [[ $seed =~ ^[0-9]{1,18}$ ]]; then echo 'Invalid value for --seed' >&2; exit 2; fi
 if (( case_set )) && ! [[ $selected =~ ^[0-9]{1,18}$ ]]; then echo 'Invalid value for --case' >&2; exit 2; fi
 if [[ $filter == *'['* && $selected != -1 ]]; then echo 'Choose either a row label or --case' >&2; exit 2; fi
+if [[ $filter =~ ^([^[]+)\[= ]]; then echo 'goose-test: use [name] instead of [=display]' >&2; exit 2; fi
 if [[ $filter =~ ^([^[]+)\[seed=([0-9]{1,18}),case=([0-9]{1,18})\]$ ]]; then
     filter=${BASH_REMATCH[1]}; seed=${BASH_REMATCH[2]}; selected=${BASH_REMATCH[3]}
+fi
+if [[ -n $filter && ${filter%%\[*} != *::* ]]; then
+    echo "goose-test: use full path suite::test instead of a short selector: $filter" >&2; exit 2
 fi
 if [[ $flags == *--rows* && $action != list ]]; then echo '--rows is only valid with list' >&2; exit 2; fi
 if [[ $action == list && $flags != *--rows* && ( $selected != -1 || $seed != 1 || $deadline != 300 || ${#suite_args[@]} != 0 || $filter == *'['* ) ]]; then
@@ -450,9 +483,12 @@ if [[ -s $selection ]]; then
     # Freeze both selections before debug can change the history.
     if (( failed )) && [[ $action == run && ( -z $backend_option || -n ${GT_REPLAY_OWNER:-} ) ]]; then
         awk -v pattern="${filter%%\[*}" -v root="$scratch" '
-            $2=="native" || $2=="debug" {
-                key=$1; sub(/\[.*/, "", key)
-                if (index(pattern,"::") ? key==pattern : index(key,pattern)) print $1 > (root "/ids." $2)
+            NF {
+                owner=$NF; line=$0; sub(/[ \t][^ \t]*$/, "", line)
+                if (owner=="native" || owner=="debug") {
+                    key=line; sub(/\[.*/, "", key)
+                    if (pattern=="" || key==pattern) print line > (root "/ids." owner)
+                }
             }' "$selection"
         for owner in debug native; do
             if [[ -s $scratch/ids.$owner ]]; then
@@ -463,7 +499,7 @@ if [[ -s $selection ]]; then
             if [[ -s $scratch/previous.native ]]; then action=verify; else mode=serial; fi
         fi
     else
-        { echo; awk 'NF {print $1}' "$selection" | sort -u; } >"$scratch/previous"
+        { echo; awk 'NF {line=$0; sub(/[ \t][^ \t]*$/, "", line); print line}' "$selection" | sort -u; } >"$scratch/previous"
     fi
 fi
 if [[ $flags == *--fail-fast* ]]; then jobs=1; fi
@@ -490,8 +526,7 @@ if [[ -n $filter ]]; then
     filter_keys=$("$scanner" --index "$source_file") || exit 3
     while read -r _ item; do
         [[ -n $item ]] || continue
-        if [[ $filter_pattern == *::* ]]; then [[ $item == "$filter_pattern" ]] && filter_matched=1 || true
-        else [[ $item == *"$filter_pattern"* ]] && filter_matched=1 || true; fi
+        [[ $item == "$filter_pattern" ]] && filter_matched=1 || true
         (( filter_matched )) && break
     done <<<"$filter_keys"
     if (( ! filter_matched )); then
@@ -507,10 +542,7 @@ if [[ $action == list && $flags != *--rows* ]] && ! grep -Eq '^[[:space:]]*exter
     list_keys=$("$scanner" --index-lines "$source_file") || exit 3
     while read -r list_path list_item list_line; do
         [[ -n $list_item ]] || continue
-        if [[ -n $list_pattern ]]; then
-            if [[ $list_pattern == *::* ]]; then [[ $list_item == "$list_pattern" ]] || continue
-            else [[ $list_item == *"$list_pattern"* ]] || continue; fi
-        fi
+        if [[ -n $list_pattern && $list_item != "$list_pattern" ]]; then continue; fi
         printf '%s (%s:%s)\n' "$list_item" "$list_path" "$list_line"
     done <<<"$list_keys"
     exit 0
@@ -579,8 +611,7 @@ recover_crash() {
     keys=$("$scanner" --index "$source_file") || return 3
     while read -r _ item; do
         [[ -n $item ]] || continue
-        if [[ $pattern == *::* ]]; then [[ $item == "$pattern" ]] || continue
-        else [[ $item == *"$pattern"* ]] || continue; fi
+        if [[ -n $pattern && $item != "$pattern" ]]; then continue; fi
         if (( failed )) && [[ -s $previous ]]; then grep -Fq -- "$item" "$previous" || continue; fi
         chosen+=("$item")
     done <<<"$keys"
@@ -610,11 +641,13 @@ recover_crash() {
         if [[ -s $child_json ]]; then child_summary=$(tail -n1 "$child_json" 2>/dev/null || true); fi
         if [[ $child_summary != '{"type":"summary"'* ]]; then
             total_fail=$((total_fail + 1)); total_functions=$((total_functions + 1))
-            echo "${tag}CRASH $full (exit $rc; suite exited without completing)"
-            printf '{"name":"%s","backend":"%s","status":"fail","iterations":0,"ns":0,"message":"CRASH (exit %s)"}\n' "$full" "$label" "$rc" >>"$combined"
+            local shown
+            shown=$(shown_name "$full")
+            echo "${tag}CRASH $shown (exit $rc; suite exited without completing)"
+            printf '{"name":"%s","backend":"%s","status":"fail","iterations":0,"ns":0,"message":"CRASH (exit %s)"}\n' "$shown" "$label" "$rc" >>"$combined"
             printf 'fail %s\n' "$full" >>"$record_body"
             if [[ -n $junit ]]; then
-                printf '<testcase name="%s" classname="%s"><failure>CRASH (exit %s)</failure></testcase>\n' "$full" "$label" "$rc" >>"$cases"
+                printf '<testcase name="%s" classname="%s"><failure>CRASH (exit %s)</failure></testcase>\n' "$shown" "$label" "$rc" >>"$cases"
             fi
         else
             while IFS= read -r line || [[ -n $line ]]; do

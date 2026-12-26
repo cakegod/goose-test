@@ -31,7 +31,22 @@ fn xml(out:u8[>..]&, text:u8[:]) {
         else if c>=32 || c=='\n' || c=='\t' || c=='\r' {out.push(c);}
     }
 }
-fn report(backend:u8[:],suite:u8[:],label:u8[:],info:Evidence?,bad:bool,skipped:bool,pending:bool,ns:i64,msg:u8[:],iterations:i64,jsonl:u8[>..]&,junit:u8[>..]&,want_json:bool,want_xml:bool) {
+// Reports always show path > test > it with underscores as spaces. Raw IDs
+// keep underscores and :: for filters and failure history.
+fn shown_label(raw:u8[:])->u8[>..] {
+    var out:u8[>..]=[];
+    var i=0;
+    while i<raw.len {
+        let c=raw[i];
+        if c=='_' {out.push(' ');i++;}
+        else if c==':' && i+1<raw.len && raw[i+1]==':' {out.append(" > ");i+=2;}
+        else if c=='[' {out.append(" > ");i++;}
+        else if c==']' {i++;}
+        else {out.push(c);i++;}
+    }
+    return out;
+}
+fn report(backend:u8[:],suite:u8[:],label:u8[:],raw:u8[:],info:Evidence?,bad:bool,skipped:bool,pending:bool,ns:i64,msg:u8[:],iterations:i64,jsonl:u8[>..]&,junit:u8[>..]&,want_json:bool,want_xml:bool) {
     if want_json {
         jsonl.append("{\"name\":");json::format_string(jsonl,label);
         jsonl.append(",\"backend\":");json::format_string(jsonl,backend);
@@ -53,17 +68,17 @@ fn report(backend:u8[:],suite:u8[:],label:u8[:],info:Evidence?,bad:bool,skipped:
             jsonl.append(",\"replay\":[\"goose-test\",");
             var profile:u8[>..]=[];
             if env("GT_PROJECT_PROFILE",profile) && profile.len>0 {
-                json::format_string(jsonl,label);
+                json::format_string(jsonl,raw);
                 jsonl.append(",\"--profile\",");json::format_string(jsonl,profile);
                 jsonl.push(',');json::format_string(jsonl,str("--",backend));
             } else {
                 jsonl.append("\"run\",");json::format_string(jsonl,suite);
                 jsonl.push(',');json::format_string(jsonl,str("--",backend));jsonl.append(",\"--filter\",");
-                json::format_string(jsonl,label);
+                json::format_string(jsonl,raw);
             }
-            if find(label,"[seed=")<0 {
+            if find(raw,"[seed=")<0 {
                 jsonl.append(",\"--seed\",");json::format_string(jsonl,a[3]);
-                if find(label,"[")<0 && a[4]!="-1" {jsonl.append(",\"--case\",");json::format_string(jsonl,a[4]);}
+                if find(raw,"[")<0 && a[4]!="-1" {jsonl.append(",\"--case\",");json::format_string(jsonl,a[4]);}
             }
             if enabled("--allow-skipped") {jsonl.append(",\"--allow-skipped\"");}
             if enabled("--permissive") {jsonl.append(",\"--permissive\"");}

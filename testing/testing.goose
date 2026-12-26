@@ -149,13 +149,19 @@ fn failure_source(t: Test&, file: u8[:], line: i64) -> u8[>..] {
     if text.len > 0 && text.len <= 240 { return str("\n    ", text); }
     return [];
 }
+fn gt_display_row(raw: u8[:]) -> u8[>..] {
+    var out: u8[>..] = [];
+    for c in raw { if c == '_' { out.push(' '); } else { out.push(c); } }
+    return out;
+}
 fn gt_fail_raw(t, reason: u8[:], source: u8[:] = src_file(), line: i64 = src_line(), check: u8[:] = "setup", actual: u8[:] = "", expected: u8[:] = "", path: u8[:] = "", offset: i64 = -1) {
     t.last_check = check;
     var suite: u8[>..] = [];
     let own = env("GOOSE_TEST_SUITE", suite) && (source == "goose_test_suite.goose" || suite == source || ends_with(suite, str("/", source)));
     let file = if own && source == "goose_test_suite.goose" { str(suite) } else { str(source) };
     if t.collect { t.evidence.push(Evidence { t.rows.len, if own { str(suite) } else { str(file) }, line, str(check), str(actual), str(expected), str(path), offset }); }
-    let current = t.current_label[t.current_start..];
+    let current_raw = t.current_label[t.current_start..];
+    let current = gt_display_row(current_raw);
     if t.iteration >= 0 {
         var prefix: u8[>..] = [];
         format(prefix, file, ":", line, ": --seed ", t.seed, " --case ", t.iteration, ": ");
@@ -278,21 +284,12 @@ fn require_iteration_assertion(t: Test&, before: i64) {
 // Encoded labels never contain literal @ or #. Reserve decimal IDs for cases
 // and keep only unsuffixed bases in the index, including on filtered runs.
 fn gt_unique_label(t, label: u8[:], explicit: bool = false) -> u8[>..], u8[>..] {
-    if label.len == 0 { return "", str("invalid case label: empty id"); }
-    var numeric = true;
-    for c in label { if c < '0' || c > '9' { numeric = false; break; } }
-    var base = if numeric { str("@", label) } else { encode_label(label) };
-    let count = t.label_counts.get(base[..]);
-    if count {
-        if explicit { return "", str("duplicate case id: ", label); }
-        count++;
-        format(base, "#", count);
-    } else {
-        let start = t.reserved_labels.len;
-        t.reserved_labels.append(base);
-        t.label_counts.insert(t.reserved_labels[start..], 1);
-    }
-    return base, "";
+    if label.len == 0 { return "", str("invalid it name: empty"); }
+    if t.label_counts.get(label) { return "", str("duplicate it name: ", label); }
+    let start = t.reserved_labels.len;
+    t.reserved_labels.append(label);
+    t.label_counts.insert(t.reserved_labels[start..], 1);
+    return label, "";
 }
 fn gt_run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file: u8[:] = src_file(), line: i64 = src_line()) {
     if t.iteration >= 0 { t.check(false, "nested case ranges are ambiguous", Site { file, line }); }
@@ -301,9 +298,8 @@ fn gt_run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file
     var allowed = t.selected < 0 || t.selected == i;
     if allowed && t.row_filter.len > 0 {
         let filter = t.row_filter;
-        if filter[0] == '=' { allowed = if numeric { filter[1..] == str(number) } else { filter[1..] == label }; }
-        else if numeric { allowed = filter == str(number); }
-        else { allowed = filter == id; }
+        if numeric { allowed = filter == str(number); }
+        else { allowed = filter == label; }
     }
     if !allowed || (t.failed && t.fail_fast) { return; }
     if t.retry_rows {
@@ -343,18 +339,11 @@ fn gt_run_row<Body>(t, id: u8[:], label: u8[:], number: i64, numeric: bool, file
     if message.len > 0 && !t.skipped && !t.pending_outcome { t.failed = true; }
     t.skipped = false; t.pending_outcome = false; t.iteration = -1; t.current_start = t.current_label.len;
 }
-fn each<Body>(t, values, prefix: u8[:] = "", site: Site = Site { src_file(), src_line() }) {
+fn each<Body>(t, values, site: Site = Site { src_file(), src_line() }) {
     var offset = 0;
     for value in values {
-        if prefix.len == 0 {
-            let i = t.seen;
-            t.gt_run_row("", "", i, true, site.file, site.line) { Body(value); };
-        } else {
-            let label = str(prefix, offset);
-            let id, error = t.gt_unique_label(label, false);
-            if error.len > 0 { t.check(false, error, site); return; }
-            t.gt_run_row(id, label, -1, false, site.file, site.line) { Body(value); };
-        }
+        let i = t.seen;
+        t.gt_run_row("", "", i, true, site.file, site.line) { Body(value); };
         offset++;
         if t.fail_fast && t.failed { break; }
     }

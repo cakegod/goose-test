@@ -1,5 +1,10 @@
 import .control;
-fn generated<Body>(t, n: i64, site: Site = Site { src_file(), src_line() }) {
+// Generated rows are t.each(n, true) { i, rng => ... }.
+fn each<Body>(t, n: i64, generated: bool, site: Site = Site { src_file(), src_line() }) {
+    if !generated { t.gt_fail_raw("use t.each(n, true) for generated rows", site.file, site.line); return; }
+    t.gt_generated(n, site) { i, r => Body(i, r); };
+}
+fn gt_generated<Body>(t, n: i64, site: Site = Site { src_file(), src_line() }) {
     if t.has_generator || t.seen > 0 { t.gt_fail_raw("use one generated property per test function", site.file, site.line); }
     t.has_generator = true;
     if t.row_filter.len > 0 { t.gt_fail_raw("use --case for generated properties", site.file, site.line); }
@@ -109,10 +114,10 @@ fn random_inclusive(r: rng&, low: i64, high: i64) -> i64 {
 // context and retain the seed/case label for --failed replay.
 fn property_int_pair<Body>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high: i64, site: Site = Site { src_file(), src_line() }) {
     if a_low > a_high || b_low > b_high { t.gt_fail_raw("expected valid property ranges", site.file, site.line); }
-    t.generated(n, site) { _, r =>
+    t.gt_generated(n, site) { _, r =>
         let a = random_inclusive(r, a_low, a_high);
         let b = random_inclusive(r, b_low, b_high);
-        t.context("a", a) { t.context("b", b) { Body(a, b); }; };
+        t.gt_context("a", a) { t.gt_context("b", b) { Body(a, b); }; };
     };
 }
 // Deterministic structured byte-string generator for parser/format tests.
@@ -120,7 +125,7 @@ fn property_int_pair<Body>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_hig
 fn property_bytes<Body>(t, n: i64, alphabet: u8[:], max_len: i64, site: Site = Site { src_file(), src_line() }) {
     if alphabet.len == 0 { t.gt_fail_raw("expected nonempty alphabet", site.file, site.line); }
     if max_len < 0 { t.gt_fail_raw("expected nonnegative max length", site.file, site.line); }
-    t.generated(n, site) { _, r =>
+    t.gt_generated(n, site) { _, r =>
         let length = (rand_u64(r) % ((max_len as u64) + 1)) as i64;
         var out: u8[>..] = [];
         for i in length {

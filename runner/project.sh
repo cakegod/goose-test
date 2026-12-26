@@ -4,7 +4,6 @@ invalid_conf() { local line=$1; shift; echo "goose-test: goose-test.conf:$line: 
 conf_validate() {
     local line=$1 full=$2 suffix=$3 value=$4 name
     case $suffix in
-        path) ;;
         fixtures) [[ -n $value ]] || invalid_conf "$line" "empty fixture root: $full";;
         binary.*) name=${suffix#binary.}; [[ $name =~ ^[a-zA-Z0-9_]+$ ]] || invalid_conf "$line" "invalid binary name: $full"
             [[ -n $value ]] || invalid_conf "$line" "empty binary path: $full";;
@@ -21,22 +20,12 @@ conf_validate() {
         *) invalid_conf "$line" "unknown setting: $full";;
     esac
 }
-conf_path() {
-    local line=$1 full=$2 value=$3
-    while [[ $value == ./* ]]; do value=${value#./}; done
-    while [[ $value == */ && $value != / ]]; do value=${value%/}; done
-    [[ -n $value ]] || invalid_conf "$line" "empty tests directory: $full"
-    [[ $value != /* ]] || invalid_conf "$line" "tests directory must be relative: $value"
-    [[ $value != .. && $value != ../* && $value != */.. && $value != */../* ]] || invalid_conf "$line" "tests directory must not contain ..: $value"
-    [[ $value =~ ^[a-zA-Z0-9_/-]+$ && $value != *'//'* ]] || invalid_conf "$line" "invalid tests directory: $value (allowed characters: letters, digits, _, -, /; no dots or spaces)"
-    printf '%s\n' "$value"
-}
 project_options() {
     local profile=default line key value name arg dir file item selector= format=text listing=0
     local -A settings=() override=() modules=() profiles_seen=()
     local -A base_settings=() profile_settings=() base_binaries=() profile_binaries=() base_groups=() profile_groups=()
-    local -a paths=() path_lines=() candidates=() all=() index=()
-    local -a base_paths=() base_path_lines=() profile_paths=() profile_path_lines=() run_only=()
+    local -a candidates=() all=() index=() run_only=()
+    local saw_test=0
     local base_fixture= profile_fixture= base_has_fixture=0 profile_has_fixture=0
     local saw_quiet=0 saw_verbose=0 seed_set=0 case_set=0 case_value=
     local need_debug=0 need_native=0
@@ -117,15 +106,7 @@ project_options() {
                 if (( selected_profile )); then known=1; fi
             fi
             if [[ $suffix == path ]]; then
-                norm=$(conf_path "$line_no" "$full_key" "$value") || exit 2
-                if (( selected_profile )); then
-                    if (( is_profile )); then
-                        profile_paths+=("$norm"); profile_path_lines+=("$line_no")
-                    else
-                        base_paths+=("$norm"); base_path_lines+=("$line_no")
-                    fi
-                fi
-                continue
+                invalid_conf "$line_no" "path= is no longer supported; test files are discovered as *.test.goose anywhere in the project"
             fi
             conf_validate "$line_no" "$full_key" "$suffix" "$value"
             if (( ! selected_profile )); then continue; fi
@@ -189,47 +170,37 @@ project_options() {
         *) invalid 'invalid isolation';;
     esac
     opts+=(--jobs "$worker_jobs")
-    if (( ${#profile_paths[@]} )); then
-        paths=("${profile_paths[@]}"); path_lines=("${profile_path_lines[@]}")
-    else
-        paths=("${base_paths[@]}"); path_lines=("${base_path_lines[@]}")
-    fi
-    if (( ${#paths[@]} == 0 )); then paths=(tests); path_lines=(0); fi
-    local -A seen_paths=()
-    local -a unique_paths=() unique_path_lines=()
-    for key in "${!paths[@]}"; do
-        dir=${paths[$key]}
-        [[ -z ${seen_paths[$dir]:-} ]] || continue
-        seen_paths[$dir]=1
-        unique_paths+=("$dir")
-        unique_path_lines+=("${path_lines[$key]:-0}")
-    done
-    paths=("${unique_paths[@]}"); path_lines=("${unique_path_lines[@]}")
     local pattern=${selector%%\[*}
+    if [[ -n $selector && $pattern != *::* ]]; then
+        invalid "use full path suite::test instead of a short selector: $selector"
+    fi
+    local pattern_ns=${pattern%%::*}
     local -A seen_files=()
-    for key in "${!paths[@]}"; do
-        dir=${paths[$key]}; line=${path_lines[$key]:-0}
-        if [[ ! -d $dir ]]; then
-            if (( line > 0 )); then invalid "goose-test.conf:$line: tests directory does not exist: $dir"
-            else invalid "invalid tests directory: $dir"; fi
+    local raw_file stem ns skip_helpers=0
+    if [[ $pattern == *::* ]]; then skip_helpers=1; fi
+    while IFS= read -r -d '' raw_file; do
+        file=${raw_file#./}
+        if [[ -L $file && ! -e $file ]]; then echo "goose-test: broken suite symlink: $file" >&2; exit 3; fi
+        [[ -e $file || -L $file ]] || continue
+        [[ -f $file ]] || invalid "invalid suite path: $file"
+        if [[ $file == *.test.goose ]]; then
+            stem=${file##*/}; stem=${stem%.test.goose}
+            if [[ $stem == *.* ]]; then invalid "invalid test file name: dot in stem of $file; use a Goose identifier"; fi
+            [[ $file =~ ^([a-zA-Z0-9_.-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.test\.goose$ ]] || invalid "invalid suite path: $file"
+            ns=${file%.test.goose}
+            if [[ -n $pattern && $ns != "$pattern_ns" ]]; then continue; fi
+            saw_test=1
+        else
+            [[ $file =~ ^([a-zA-Z0-9_.-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.goose$ ]] || invalid "invalid suite path: $file"
+            if (( skip_helpers )); then continue; fi
         fi
-        [[ $dir != /* ]] || invalid "tests directory must be relative: $dir"
-        [[ $dir =~ ^[a-zA-Z0-9_/-]+$ ]] || invalid "invalid tests directory: $dir"
-        for file in "$dir"/*.goose; do
-            if [[ -L $file && ! -e $file ]]; then echo "goose-test: broken suite symlink: $file" >&2; exit 3; fi
-            [[ -e $file || -L $file ]] || continue
-            [[ -f $file ]] || invalid "invalid suite path: $file"
-            [[ $file =~ ^([a-zA-Z0-9_-]+/)*[a-zA-Z_][a-zA-Z0-9_]*\.goose$ ]] || invalid "invalid suite path: $file"
-            # Exact IDs identify a module by filename. Avoid reading unrelated suites.
-            if [[ $pattern == *::* && ${file##*/} != "${pattern%%::*}.goose" ]]; then continue; fi
-            [[ -z ${seen_files[$file]:-} ]] || continue
-            seen_files[$file]=1
-            candidates+=("$file")
-        done
-    done
-    if (( ${#candidates[@]} == 0 )); then
+        [[ -z ${seen_files[$file]:-} ]] || continue
+        seen_files[$file]=1
+        candidates+=("$file")
+    done < <(find . \( -path ./.cache -o -path ./.git \) -prune -o \( -type f -o -type l \) \( -name '*.test.goose' -o -name '*.goose' \) -print0 | LC_ALL=C sort -z)
+    if (( !saw_test )); then
         [[ -z $selector ]] || invalid 'no matching tests'
-        invalid 'no Goose suites found'
+        invalid 'no Goose test files found (*.test.goose)'
     fi
     scanner_path
     local -A owners=()
@@ -238,16 +209,18 @@ project_options() {
     keys=$("$scanner" --index "${candidates[@]}") || exit 3
     while read -r file item; do
         [[ -n $file ]] || continue
+        if [[ -n $pattern && $item != "$pattern" ]]; then continue; fi
         name=${item%%::*}
-        if [[ $pattern == *::* ]]; then [[ $item == "$pattern" ]] || continue
-        else [[ $item == *"$pattern"* ]] || continue; fi
         if (( retry_previous )); then
             if [[ $last_file != "$file" ]]; then
                 last_file=$file; owners=()
                 history=.cache/goose/history/$file.failed
                 if [[ -s $history ]]; then
-                    while read -r id owner; do
-                        [[ -n $id ]] || continue
+                    while IFS= read -r line; do
+                        [[ -n $line ]] || continue
+                        owner=${line##* }
+                        id=${line% *}
+                        [[ -n $id && $id != "$line" ]] || continue
                         id=${id%%\[*}
                         owners[$id]+=" $owner"
                     done <"$history"
@@ -302,12 +275,13 @@ process_tasks() {
 # A process can exit (even with status zero) before writing a result. Emit a
 # failure for the function, not an anonymous passing or empty suite.
 process_failure() {
-    local id=${targets[$index]%%\[*} reason=CRASH history=$cache/history/$f.failed
+    local id=${targets[$index]%%\[*} reason=CRASH history=$cache/history/$f.failed shown
     if (( rc == 124 || rc == 137 )); then reason=TIMEOUT; fi
-    printf '[native] %s %s (exit %s)\n' "$reason" "$id" "$rc"
-    printf '{"name":"%s","backend":"native","status":"fail","iterations":0,"ns":0,"message":"%s"}\n' "$id" "$reason" >"$tmp/$index.native.jsonl"
+    shown=$(shown_name "$id")
+    printf '[native] %s %s (exit %s)\n' "$reason" "$shown" "$rc"
+    printf '{"name":"%s","backend":"native","status":"fail","iterations":0,"ns":0,"message":"%s"}\n' "$shown" "$reason" >"$tmp/$index.native.jsonl"
     printf '{"type":"summary","backend":"native","suite":"%s","passed":0,"failed":1,"skipped":0,"pending":0,"approved":0,"functions":1,"iterations":0,"assertions":0,"seed":%s,"scope":"filtered","selected":1,"executed":1,"stale":0}\n' "$f" "$seed_value" >>"$tmp/$index.native.jsonl"
-    if [[ -n $agg_junit ]]; then printf '<testsuite tests="1" failures="1" suite="%s" backend="native"><testcase name="%s" classname="native"><failure>%s</failure></testcase></testsuite>\n' "$f" "$id" "$reason" >"$tmp/$index.native.xml"; fi
+    if [[ -n $agg_junit ]]; then printf '<testsuite tests="1" failures="1" suite="%s" backend="native"><testcase name="%s" classname="native"><failure>%s</failure></testcase></testsuite>\n' "$f" "$shown" "$reason" >"$tmp/$index.native.xml"; fi
     printf 'fail %s\n' "$id" >"$tmp/$index.failure"
     apply_history "$history" native "$tmp/$index.failure"
 }

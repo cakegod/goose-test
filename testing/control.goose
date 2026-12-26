@@ -31,8 +31,8 @@ fn xfail<Body>(t, reason: u8[:], site: Site = Site { src_file(), src_line() }, c
     let end = if newline < 0 { message.len } else { newline };
     return str("pending: ", clean, " (", message[..end], ")", message[end..]) from execute;
 }
-// Context values are formatted only on failure, not on the hot path.
-fn context<Body>(t, key: u8[:], value) {
+// Internal context values are formatted only on failure, not on the hot path.
+fn gt_context<Body>(t, key: u8[:], value) {
     t.callbacks++;
     let reason = execute(t, false) { Body(); };
     t.callbacks--;

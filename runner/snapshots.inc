@@ -53,7 +53,7 @@ fn publish_snapshots(ids:i64[:], order:Result&?[:], backend:u8[:], tag:u8[:], co
             if exists {let diff,_=byte_difference(item.data,previous,path,""); print("SNAPSHOT UPDATED ",diff);}
             else {print("SNAPSHOT CREATED ",path," (",item.data.len," bytes)");}
             format(paths,path,"\n");count++;
-            print(tag,"APPROVE ",key(id),": ",path);
+            print(tag,"APPROVE ",shown_label(key(id)),": ",path);
         }
     }
     return -1,[];

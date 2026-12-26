@@ -42,7 +42,7 @@ fn check_int<Accept>(t, low: i64, high: i64, sample: Sample = Sample.Edges, site
     match sample {
         Edges => {
             let values = boundary_ints(low, high);
-            t.each(values, "", site) { value =>
+            t.each(values, site) { value =>
                 gt_record(t);
                 if !Accept(value) { gt_fail_raw(t, str("boundary counterexample ", value), site.file, site.line, "check_int"); }
             };
@@ -54,7 +54,7 @@ fn check_int<Accept>(t, low: i64, high: i64, sample: Sample = Sample.Edges, site
     if low > high { t.gt_fail_raw("expected low <= high", site.file, site.line); }
     if n <= 0 { gt_record(t); t.gt_fail_raw("empty parameter range", site.file, site.line, "setup"); }
     if budget < 0 { t.gt_fail_raw("invalid shrink budget", site.file, site.line); }
-    t.generated(n, site) { _, r =>
+    t.gt_generated(n, site) { _, r =>
         let value = random_inclusive(r, low, high);
         gt_record(t);
         if !Accept(value) {
@@ -102,7 +102,7 @@ fn check_int_pair<Accept>(t, n: i64, a_low: i64, a_high: i64, b_low: i64, b_high
     if a_low > a_high || b_low > b_high { t.gt_fail_raw("expected valid property ranges", site.file, site.line); }
     if n <= 0 { gt_record(t); t.gt_fail_raw("empty parameter range", site.file, site.line, "setup"); }
     if budget < 0 { t.gt_fail_raw("invalid shrink budget", site.file, site.line); }
-    t.generated(n, site) { _, r =>
+    t.gt_generated(n, site) { _, r =>
         let a = random_inclusive(r, a_low, a_high);
         let b = random_inclusive(r, b_low, b_high);
         gt_record(t);

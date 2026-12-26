@@ -2,7 +2,7 @@
 # working directories. Updates to failure history and snapshot approval are
 # deliberately excluded from this comparison.
 usage_regress() {
-    echo 'Usage: goose-test regress SUITE.goose --filter suite::test_name --binary NAME GOOD BAD --check METHOD:LINE [--timeout SECONDS] [--repeat N]'
+    echo 'Usage: goose-test regress SUITE.test.goose --filter path::test --binary NAME GOOD BAD --check METHOD:LINE [--timeout SECONDS] [--repeat N]'
     echo 'Requires jq. GOOD must pass every trial. BAD must fail only at the given suite assertion in every trial.'
 }
 invalid_regress() { echo "$*" >&2; usage_regress >&2; exit 2; }
@@ -36,7 +36,7 @@ while (($#)); do
         *) invalid_regress "Unexpected argument: $1";;
     esac
 done
-[[ $selector =~ ^[a-zA-Z_][a-zA-Z_0-9]*::test_[a-zA-Z_0-9]+(\[[^]]+\])?$ ]] || invalid_regress 'Use an exact test ID'
+[[ $selector =~ ^([a-zA-Z0-9_.-]+/)*[a-zA-Z_][a-zA-Z_0-9]*::[a-zA-Z_][a-zA-Z_0-9]*(\[[^]]+\])?$ ]] || invalid_regress 'Use an exact test ID'
 [[ $app =~ ^[a-zA-Z0-9_]+$ ]] || invalid_regress 'Invalid binary name'
 [[ $check =~ ^[a-z_]+:[1-9][0-9]*$ && $check != setup:* ]] || invalid_regress 'Use an assertion and its suite line'
 [[ $timeout =~ ^[1-9][0-9]{0,3}$ ]] && (( timeout <= 3600 )) || invalid_regress 'Use --timeout 1..3600'
@@ -187,7 +187,7 @@ for ((round=0; round<repeat; round++)); do
             if ! jq -n -e --slurpfile good "$good_json" --slurpfile bad "$json" \
                 --arg method "${check%:*}" --argjson line "${check##*:}" --arg suite "$suite" '
                 def events: map(select(.status));
-                def norm: sub("\\[seed=[0-9]+,case=[0-9]+\\]$"; "");
+                def norm: sub("(\\[seed=[0-9]+,case=[0-9]+\\]| > seed=[0-9]+,case=[0-9]+)$"; "");
                 ($good | events) as $ge |
                 ($bad | events) as $be |
                 ($be | map(select(.status == "fail"))) as $bf |
