@@ -197,7 +197,7 @@ project_options() {
         [[ -z ${seen_files[$file]:-} ]] || continue
         seen_files[$file]=1
         candidates+=("$file")
-    done < <(find . \( -path ./.cache -o -path ./.git \) -prune -o \( -type f -o -type l \) \( -name '*.test.goose' -o -name '*.goose' \) -print0 | LC_ALL=C sort -z)
+    done < <(find . \( -path ./.cache -o -path ./.git -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o \( -type f -o -type l \) \( -name '*.test.goose' -o -name '*.goose' \) -print0 | LC_ALL=C sort -z)
     if (( !saw_test )); then
         [[ -z $selector ]] || invalid 'no matching tests'
         invalid 'no Goose test files found (*.test.goose)'

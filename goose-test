@@ -87,9 +87,9 @@ state_snapshot() {
     {
         printf 'suite=%s\nbackend=%s\nscanner=%s\ncompiler=%s\nwrapper=%s\ncc=%s\ncache=%s\ninput=%s\n' \
             "$source_file" "$backend" "$scanner_cached" "$compiler_path" "${GOOSE_WRAPPER:-}" "${GOOSE_CC:-}" "${GOOSE_TEST_CACHE:-1}" "${GOOSE_TEST_CACHE_INPUT:-}"
-        LC_ALL=C find "${roots[@]}" \( -path ./.cache -o -path ./.git \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
+        LC_ALL=C find "${roots[@]}" \( -path ./.cache -o -path ./.git -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
         if [[ $suite_dir == .cache || $suite_dir == .cache/* ]]; then
-            LC_ALL=C find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
+            LC_ALL=C find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
         fi
         if [[ $PWD != "$here" ]]; then
             LC_ALL=C find "$here/testing" "$here/process" "$here/runner" "$here/discover.goose" "$here/tools/goose" "$here/tools/cc" \
@@ -101,9 +101,9 @@ state_content() {
     local compiler_path=
     if [[ -r $cache/scanner.compiler ]]; then IFS= read -r compiler_path <"$cache/scanner.compiler" || compiler_path=; fi
     {
-        LC_ALL=C find . \( -path ./.cache -o -path ./.git \) -prune -o -type f -print0
+        LC_ALL=C find . \( -path ./.cache -o -path ./.git -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o -type f -print0
         if [[ $suite_dir == .cache || $suite_dir == .cache/* ]]; then
-            LC_ALL=C find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" \) -prune -o -type f -print0
+            LC_ALL=C find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o -type f -print0
         fi
         if [[ $PWD != "$here" ]]; then
             LC_ALL=C find "$here/testing" "$here/process" "$here/runner" "$here/discover.goose" "$here/tools/goose" "$here/tools/cc" \

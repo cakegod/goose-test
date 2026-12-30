@@ -58,6 +58,13 @@ must_grep nested_list 'gems/parse::handles_empty'
 must_grep nested_list 'other/parse::handles_empty'
 expect nested_run 0 "$runner" 'gems/parse::handles_empty' --debug --quiet
 rm -rf gems other
+mkdir -p .venv node_modules __pycache__
+for dir in .venv node_modules __pycache__; do
+    printf 'fn hidden(t: Test&) { t.check(false); }\n' >"$dir/hidden.test.goose"
+done
+expect ignored_dirs 0 "$runner" --list
+must_not_grep ignored_dirs 'hidden.test.goose'
+rm -rf .venv node_modules __pycache__
 
 # A dot in the test filename stem is rejected.
 printf 'fn ok(t: Test&) { t.check(true); }\n' >tests/bad.name.test.goose
