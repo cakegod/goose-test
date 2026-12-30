@@ -75,6 +75,40 @@ scanner_path() {
     printf '%s\n' "$scanner" >"$cache/scanner.path.next.$$" && LC_ALL=C mv "$cache/scanner.path.next.$$" "$cache/scanner.path" || true
     printf '%s\n' "$compiler_path" >"$cache/scanner.compiler.next.$$" && LC_ALL=C mv "$cache/scanner.compiler.next.$$" "$cache/scanner.compiler" || true
 }
+skip_project_path() {
+    case /$1/ in
+        */.cache/*|*/.git/*|*/.venv/*|*/node_modules/*|*/__pycache__/*) return 0;;
+    esac
+    return 1
+}
+project_files() {
+    local top path
+    if command -v git >/dev/null 2>&1 && top=$(git rev-parse --show-toplevel 2>/dev/null) &&
+       [[ $(cd "$top" && pwd -P) == "$(pwd -P)" ]]; then
+        git ls-files -z --cached --others --exclude-standard -- | {
+            while IFS= read -r -d '' path; do
+                skip_project_path "$path" && continue
+                [[ -e $path || -L $path ]] && printf '%s\0' "$path"
+            done
+        }
+    else
+        LC_ALL=C find . \( -path ./.cache -o -path ./.git -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o -type f -print0
+    fi
+}
+project_goose_files() {
+    local top path
+    if command -v git >/dev/null 2>&1 && top=$(git rev-parse --show-toplevel 2>/dev/null) &&
+       [[ $(cd "$top" && pwd -P) == "$(pwd -P)" ]]; then
+        git ls-files -z --cached --others --exclude-standard -- '*.goose' | {
+            while IFS= read -r -d '' path; do
+                skip_project_path "$path" && continue
+                [[ -e $path || -L $path ]] && printf '%s\0' "$path"
+            done
+        }
+    else
+        LC_ALL=C find . \( -path ./.cache -o -path ./.git -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o \( -type f -o -type l \) \( -name '*.test.goose' -o -name '*.goose' \) -print0
+    fi
+}
 # Build-state cache helpers. A warm run compares cheap file metadata first and
 # hashes input contents only when metadata changed. The per-suite build lock
 # protects all reads and writes of this state.
@@ -82,12 +116,13 @@ state_snapshot() {
     local backend=$1 compiler_path= scanner_cached=
     if [[ -r $cache/scanner.compiler ]]; then IFS= read -r compiler_path <"$cache/scanner.compiler" || compiler_path=; fi
     if [[ -r $cache/scanner.path ]]; then IFS= read -r scanner_cached <"$cache/scanner.path" || scanner_cached=; fi
-    local -a roots=(.)
-    [[ -n $compiler_path ]] && roots+=("$compiler_path" "${compiler_path%/*}/stdlib")
     {
         printf 'suite=%s\nbackend=%s\nscanner=%s\ncompiler=%s\nwrapper=%s\ncc=%s\ncache=%s\ninput=%s\n' \
             "$source_file" "$backend" "$scanner_cached" "$compiler_path" "${GOOSE_WRAPPER:-}" "${GOOSE_CC:-}" "${GOOSE_TEST_CACHE:-1}" "${GOOSE_TEST_CACHE_INPUT:-}"
-        LC_ALL=C find "${roots[@]}" \( -path ./.cache -o -path ./.git -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
+        project_files | xargs -0 -r stat -c '%n|%F|%N|%s|%Y|%Z|%i|%a'
+        if [[ -n $compiler_path ]]; then
+            LC_ALL=C find "$compiler_path" "${compiler_path%/*}/stdlib" \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n' 2>/dev/null
+        fi
         if [[ $suite_dir == .cache || $suite_dir == .cache/* ]]; then
             LC_ALL=C find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o \( -type f -o -type l -o -type d \) -printf '%p|%y|%l|%s|%T@|%C@|%i|%m\n'
         fi
@@ -101,7 +136,7 @@ state_content() {
     local compiler_path=
     if [[ -r $cache/scanner.compiler ]]; then IFS= read -r compiler_path <"$cache/scanner.compiler" || compiler_path=; fi
     {
-        LC_ALL=C find . \( -path ./.cache -o -path ./.git -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o -type f -print0
+        project_files
         if [[ $suite_dir == .cache || $suite_dir == .cache/* ]]; then
             LC_ALL=C find "$suite_dir" \( -path "$suite_dir/.cache" -o -path "$suite_dir/.git" -o -name .venv -o -name node_modules -o -name __pycache__ \) -prune -o -type f -print0
         fi

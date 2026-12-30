@@ -65,6 +65,15 @@ done
 expect ignored_dirs 0 "$runner" --list
 must_not_grep ignored_dirs 'hidden.test.goose'
 rm -rf .venv node_modules __pycache__
+if command -v git >/dev/null 2>&1; then
+    git init -q
+    printf '.venv\nignored/\n' >.gitignore
+    mkdir -p ignored
+    printf 'fn hidden(t: Test&) { t.check(false); }\n' >ignored/hidden.test.goose
+    expect git_ignored 0 "$runner" --list
+    must_not_grep git_ignored 'ignored/hidden.test.goose'
+    rm -rf .git .gitignore ignored
+fi
 
 # A dot in the test filename stem is rejected.
 printf 'fn ok(t: Test&) { t.check(true); }\n' >tests/bad.name.test.goose
