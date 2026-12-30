@@ -33,6 +33,18 @@ fn token(src: u8[:], pos: i64&) -> const u8[:] {
     return "";
 }
 fn ident(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' }
+fn skip_extern(src: u8[:], pos: i64&) {
+    var braces = 0;
+    while pos < src.len {
+        let t = token(src, pos);
+        if t.len == 0 { break; }
+        if t == "{" { braces++; }
+        else if t == "}" {
+            if braces > 0 { braces--; }
+            if braces == 0 { break; }
+        } else if t == ";" && braces == 0 { break; }
+    }
+}
 fn parent(path: u8[:]) -> const u8[:] {
     var i = path.len;
     while i > 0 {
@@ -129,10 +141,12 @@ fn removed_form(name: u8[:]) -> const u8[:] {
 fn guard_suite(src: u8[:], path: u8[:]) {
     var pos = 0;
     var prev_dot = false;
+    var prev_t = false;
+    var prev_test = false;
     while pos < src.len {
         let word = token(src, pos);
         if word.len == 0 { break; }
-        if prev_dot {
+        if prev_dot && (prev_t || prev_test) {
             let replacement = removed_form(word);
             if replacement.len > 0 { abort(str(path, ":", line_at(src, pos), ": ", replacement)); }
             if forbidden_member(word) { abort(str(path, ":", line_at(src, pos), ": suite may not access runner internals: ", word)); }
@@ -141,7 +155,13 @@ fn guard_suite(src: u8[:], path: u8[:]) {
             if word == "Key" { abort(str(path, ":", line_at(src, pos), ": explicit row keys were removed; use t.it(\"name\")")); }
             abort(str(path, ":", line_at(src, pos), ": suite may not access runner internals: ", word));
         }
-        prev_dot = word == ".";
+        if word == "." {
+            prev_dot = true;
+        } else {
+            prev_dot = false;
+            prev_t = word == "t";
+            prev_test = word == "test";
+        }
     }
 }
 fn strip_test_prefix(name: u8[:]) -> const u8[:] {
@@ -157,7 +177,7 @@ fn check_plain_goose(contents: u8[:], path: u8[:]) {
         if word == "{" { depth++; continue; }
         if word == "}" { depth--; if depth < 0 { abort(str(path, ": parse error: unbalanced braces")); } continue; }
         if depth == 0 && word == "extern" {
-            while cursor < contents.len { let t = token(contents, cursor); if t == ";" || t.len == 0 { break; } }
+            skip_extern(contents, cursor);
             continue;
         }
         if depth != 0 || word != "fn" { continue; }
@@ -172,6 +192,20 @@ fn check_plain_goose(contents: u8[:], path: u8[:]) {
     }
     if depth != 0 { abort(str(path, ": parse error: unbalanced braces")); }
 }
+fn imports_testing(src: u8[:]) -> bool {
+    var pos = 0; var depth = 0;
+    while pos < src.len {
+        let word = token(src, pos);
+        if word.len == 0 { break; }
+        if word == "{" { depth++; continue; }
+        if word == "}" { depth--; continue; }
+        if depth == 0 && word == "import" {
+            let package = token(src, pos);
+            if package == "testing" || package == "process" { return true; }
+        }
+    }
+    return false;
+}
 fn valid_namespace(ns: u8[:], path: u8[:]) {
     let last = base_name(ns);
     if last.len == 0 { abort(str(path, ": invalid test file name")); }
@@ -184,9 +218,9 @@ fn index_file(path: u8[:], with_lines: bool, suite_namespace: u8[:], explicit_na
     scan_path.clear(); scan_path.append(path);
     var contents: u8[>..] = [];
     if !read_file(path, contents) { abort(path); }
-    guard_suite(contents, path);
     let clean = clean_path(path);
     let is_test = ends_with(clean, ".test.goose");
+    if is_test || imports_testing(contents) { guard_suite(contents, path); }
     if !is_test {
         check_plain_goose(contents, clean);
         return;
@@ -210,7 +244,7 @@ fn index_file(path: u8[:], with_lines: bool, suite_namespace: u8[:], explicit_na
                 abort(str("import package name conflicts with framework package: ", pkg));
             }
         } else if depth == 0 && word == "extern" {
-            while cursor < contents.len { let t = token(contents, cursor); if t == ";" || t.len == 0 { break; } }
+            skip_extern(contents, cursor);
         } else if depth == 0 && word == "fn" {
             let fn_pos = cursor;
             let f = token(contents, cursor);
@@ -311,7 +345,7 @@ fn main() {
                 short_process = true;
             }
         } else if depth == 0 && word == "extern" {
-            while i < src.len { let t = token(src, i); if t == ";" || t.len == 0 { break; } }
+            skip_extern(src, i);
         } else if word == "fn" {
             let f_pos = i;
             let f = token(src, i);

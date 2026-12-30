@@ -1017,7 +1017,8 @@ run() {
         runner_history=1
     fi
     local _now=${EPOCHREALTIME}
-    export GOOSE_TEST_END_MS=$(( 10#${_now%.*} * 1000 + 10#${_now#*.} / 1000 + deadline*1000 - 100 ))
+    local _sec=${_now%%[.,]*} _frac=${_now#*[.,]}
+    export GOOSE_TEST_END_MS=$(( 10#${_sec} * 1000 + 10#${_frac} / 1000 + deadline*1000 - 100 ))
     if (( list_cache )); then
         timeout -k 2 "$deadline" "${cmd[@]}" "${args[@]}" 8>&- 9>&- >"$scratch/list.capture" || rc=$?
         if (( rc == 0 )); then

@@ -38,6 +38,9 @@ test "$(wc -l <"$out/base_text.log")" = 1
 must_grep base_text 'tests/ok::ok'
 expect base_run 0 "$runner" tests/ok::ok --verbose
 must_grep base_run 'PASS tests/ok > ok'
+if LC_NUMERIC=fr_FR.UTF-8 bash -c '[[ $EPOCHREALTIME == *,* ]]' 2>/dev/null; then
+    expect locale_numeric 0 env LC_NUMERIC=fr_FR.UTF-8 "$runner" run tests/ok.test.goose --native --quiet
+fi
 expect short_selector 2 "$runner" ok --debug --quiet
 must_grep short_selector 'use full path suite::test instead of a short selector'
 
@@ -92,6 +95,24 @@ printf 'fn test_old() { }\n' >tests/old_plain.goose
 expect plain_test_fn 3 "$runner" --list
 must_grep plain_test_fn 'tests/old_plain.goose:1: test functions belong in *.test.goose files; use fn old(t: Test&) in old.test.goose instead of fn test_old in a .goose file'
 rm tests/old_plain.goose
+# Production modules and test-domain objects may use runner-like field names;
+# extern blocks keep their braces. Only t/test member access is guarded.
+mkdir -p src
+cat >src/app.goose <<'APP'
+extern "libc.so.6" { fn abs(x: i64) -> i64; }
+struct Report { rows: i64, failed: bool, skipped: bool }
+fn check(r: Report&) { if r.failed && !r.skipped { r.rows++; } }
+APP
+expect plain_domain 0 "$runner" --list
+must_grep plain_domain 'tests/ok::ok'
+rm -rf src
+cat >tests/domain.test.goose <<'SUITE'
+import testing;
+struct Report { rows: i64 }
+fn domain(t: Test&) { var r = Report { rows: 2 }; t.equal(r.rows, 2); }
+SUITE
+expect domain_fields 0 "$runner" run tests/domain.test.goose --native --quiet
+rm tests/domain.test.goose
 printf 'fn x(t: Test&) { t.named("a") {}; }\n' >tests/oldform.test.goose
 expect old_form 3 "$runner" --list
 must_grep old_form 'use t.it instead of t.named'
