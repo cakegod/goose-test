@@ -7,7 +7,7 @@ export GOOSE_HOME="$cache/home" TMPDIR="$cache/tmp" XDG_CACHE_HOME="$cache/xdg"
 if [[ ! -d $GOOSE_HOME || ! -d $TMPDIR || ! -d $XDG_CACHE_HOME ]]; then
     mkdir -p "$GOOSE_HOME" "$TMPDIR" "$XDG_CACHE_HOME"
 fi
-release=goose-v2026.6-linux-x64
+release=goose-v2026.8-linux-x64
 compiler=${GOOSE_BIN:-"$cache/$release/goose"}
 if [[ ${1:-} == install ]]; then
     if [[ -n ${GOOSE_BIN:-} || -x $compiler ]]; then
@@ -17,8 +17,8 @@ if [[ ${1:-} == install ]]; then
     cd "$cache"
     archive=$(mktemp)
     trap 'rm -f "$archive"' EXIT
-    curl -qfsSL "https://github.com/aardappel/goose/releases/download/v2026.6/$release.tar.gz" -o "$archive"
-    echo "76a4b32b72f8af6e2dbe117a7bcb39318a95781c1f0292e27bc946a83702640b  $archive" | sha256sum -c -
+    curl -qfsSL "https://github.com/aardappel/goose/releases/download/v2026.8/$release.tar.gz" -o "$archive"
+    echo "6c80b17f02a2c9ce77cd67b611f5c4963c56cd6a2cf59100b3b21342faf299a2  $archive" | sha256sum -c -
     tar -xzf "$archive"
     "$compiler" version
     exit

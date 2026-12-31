@@ -1,6 +1,6 @@
 # goose-test
 
-A test runner and assertion library for Goose v2026.6. It targets Linux x86-64
+A test runner and assertion library for Goose v2026.8. It targets Linux x86-64
 and needs Bash and GCC.
 
 ## Setup
@@ -9,7 +9,7 @@ and needs Bash and GCC.
 make setup
 ```
 
-`make setup` downloads the Goose v2026.6 compiler into `.cache/goose`. You can
+`make setup` downloads the Goose v2026.8 compiler into `.cache/goose`. You can
 also set `GOOSE_BIN` to your own compiler, or set `GOOSE_WRAPPER` to a host
 wrapper that supports `compiler-path`.
 

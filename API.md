@@ -27,7 +27,7 @@ The runner discovers modules from suite code. Add `import process;` for child
 processes and `import testing;` for assertions. [Runner options](README.md)
 include full-path filtering, replay, reports and approval.
 
-Goose v2026.6 on Linux x86-64 requires Bash and GCC. Use
+Goose v2026.8 on Linux x86-64 requires Bash and GCC. Use
 `let bytes = embed_file("data/input.txt");` for a literal path relative to
 the declaring module. This embeds bytes at compile time. Use `read_fixture`
 for runtime inputs.

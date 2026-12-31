@@ -1,4 +1,4 @@
-// goose-test API 4 (Goose v2026.6). Save as tests/agent.test.goose.
+// goose-test API 4 (Goose v2026.8). Save as tests/agent.test.goose.
 // goose-test 'tests/agent::values' --debug       fast feedback
 // goose-test 'tests/agent::upper'                filtered full path
 // goose-test --failed                         replay recorded failures

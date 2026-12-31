@@ -1,6 +1,6 @@
 # goose-test: implementation and verification plan
 
-Target Goose v2026.6 first. Keep a reusable standalone project. A plain clone
+Target Goose v2026.8 first. Keep a reusable standalone project. A plain clone
 must work without sibling checkouts, Python, submodules or a globally installed
 Goose. Pin and verify the compiler; respect GOOSE_BIN. Keep all generated code,
 binaries, caches and benchmark artifacts in `.cache/goose`. The README states
