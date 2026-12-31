@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# Golden outputs captured from HEAD 00c7800. Run without arguments to compare;
-# pass --update to rewrite the expected files from the current runner.
+# Golden outputs for text, JSON, JUnit, history and error messages. Run without
+# arguments to compare; pass --update to rewrite the expected files from the
+# current runner.
 set -euo pipefail
-repo=$PWD
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 runner=$repo/goose-test
 golden=$repo/tests/golden
+repo_pattern=$(printf '%s' "$repo" | sed 's/[][\\.^$*+?(){}|#]/\\&/g')
 mode=${1:-check}
 [[ $mode == check || $mode == --update ]] || { echo 'usage: tests/golden.sh [--update]' >&2; exit 2; }
-mkdir -p .cache/goose
-out=$(mktemp -d "$PWD/.cache/goose/golden-XXXXXXXX")
+mkdir -p "$repo/.cache/goose"
+out=$(mktemp -d "$repo/.cache/goose/golden-XXXXXXXX")
 trap 'rm -rf -- "$out"' EXIT
 failures=0
 normalize_json() { sed -E 's/"ns":[0-9]+/"ns":0/g' "$1"; }
 normalize_log() {
-    sed -E -e '/^built \.cache\/goose\/test\.[A-Za-z0-9]+\/tests$/d' -e 's/: [0-9]+ ns$/: 0 ns/' -e 's#/[^ ()]*/(standalone|base)/#REPO/#g' "$1"
+    sed -E -e '/^built \.cache\/goose\/test\.[A-Za-z0-9]+\/tests$/d' -e 's/: [0-9]+ ns$/: 0 ns/' -e "s#$repo_pattern/#REPO/#g" "$1"
 }
 check_file() {
     local name=$1 actual=$2
